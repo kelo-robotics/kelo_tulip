@@ -254,24 +254,6 @@ void PlatformDriverROS::readWheelModels() {
 		wm.standbycurrent = nh->get_parameter(prefix + "standbycurrent").as_double();
 		wheelModels[name] = wm;
 	}
-	
-	//XmlRpc::XmlRpcValue xmllist;
-	//nh.getParam("wheel_models", xmllist);
-	//for (XmlRpc::XmlRpcValue::iterator it = xmllist.begin(); it != xmllist.end(); ++it) {
-		//std::string name = it->first;
-		//std::string prefix = "wheel_models/" + name + "/";
-		//WheelModel wm;
-		//wm.name = name;
-		//nh.getParam(prefix + "active", wm.active);
-		//nh.getParam(prefix + "diameter", wm.diameter);
-		//nh.getParam(prefix + "width", wm.width);
-		//nh.getParam(prefix + "casteroffset", wm.casteroffset);
-		//nh.getParam(prefix + "wheeldistance", wm.wheeldistance);
-		//nh.getParam(prefix + "can_pivot", wm.canPivot);
-		//nh.getParam(prefix + "velocitylimit", wm.velocitylimit);
-		//nh.getParam(prefix + "currentlimit", wm.currentlimit);
-		//wheelModels[name] = wm;
-	//}
 }
 
 void PlatformDriverROS::readWheelConfig() {
@@ -288,7 +270,7 @@ void PlatformDriverROS::readWheelConfig() {
 		config.enable = true;
 		config.reverseVelocity = true;
 		rclcpp::Parameter ecatNr, wheelx, wheely, wheela;
-		bool ok =		
+		bool ok =
 		     nh->get_parameter(groupName + ".ethercat_number", ecatNr)
 		  && nh->get_parameter(groupName + ".x", wheelx)
 			&& nh->get_parameter(groupName + ".y", wheely)

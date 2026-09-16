@@ -73,14 +73,6 @@ kelo::EtherCATModuleROS* createModule(rclcpp::Node::SharedPtr nh, std::string mo
 	return module;
 }
 
-/*
-// step through all modules
-void stepModules(const rclcpp::TimerEvent&) {
-		for (size_t i = 0; i < rosModules.size(); i++)
-			rosModules[i]->step();
-}
-*/
-
 int main (int argc, char** argv)
 {
 	rclcpp::init(argc, argv);
