@@ -68,13 +68,6 @@ PlatformDriver::PlatformDriver(const std::vector<WheelConfig>& wheelConfigs, con
 
 	nWheels = wheelConfigs.size();
 	wheelEnabled.resize(nWheels, true);
-
-	// controller parameters
-	maxvlin = 1.5;
-	maxva = 1.0;
-	maxvlinacc = 0.0025; // per msec, same value for dec
-	maxangleacc = 0.01; // at vlin=0, per msec, same value for dec
-	maxvaacc = 0.01; // per msec, same value for dec
 	
 	// status variables
 	state = DRIVER_STATE_INIT;
@@ -214,54 +207,6 @@ bool PlatformDriver::stepError() {
 	return true;
 }
 
-void PlatformDriver::setTargetVelocity(double vx, double vy, double va) {
-	velocityPlatformController.setPlatformTargetVelocity(vx, vy, va);
-}
-
-void PlatformDriver::setCanChangeActive() {
-	canChangeActive = true;
-}
-
-void PlatformDriver::setMaxvlin(double x) {
-	maxvlin = x;
-	velocityPlatformController.setPlatformMaxLinVelocity(x);
-}
-
-double PlatformDriver::getMaxvlin() {
-	return maxvlin;
-}
-
-void PlatformDriver::setMaxva(double x) {
-	maxva = x;
-	velocityPlatformController.setPlatformMaxAngVelocity(x);
-}
-
-double PlatformDriver::getMaxva() {
-	return maxva;
-}
-
-void PlatformDriver::setMaxvlinacc(double x) {
-	maxvlinacc = x;
-	velocityPlatformController.setPlatformMaxLinAcceleration(x);
-}
-
-void PlatformDriver::setMaxangleacc(double x) {
-	maxangleacc = x;
-}
-
-void PlatformDriver::setMaxvaacc(double x) {
-	maxvaacc = x;
-	velocityPlatformController.setPlatformMaxAngAcceleration(x);
-}
-
-void PlatformDriver::setMaxvlindec(double x) {
-	velocityPlatformController.setPlatformMaxLinDeceleration(x);
-}
-
-void PlatformDriver::setMaxvadec(double x) {
-	velocityPlatformController.setPlatformMaxAngDeceleration(x);
-}
-
 void PlatformDriver::reconnectSlave(int slave) {
 	if(slave >= 0) flagReconnectSlave = true;
 }
@@ -288,7 +233,7 @@ std::vector<double> PlatformDriver::getEncoderValue(int idx) {
 	return sum_encoder[idx];
 }
 
-const	WheelData* PlatformDriver::getWheelData(unsigned int wheel) {
+const WheelData* PlatformDriver::getWheelData(unsigned int wheel) {
 	return &wheelData[wheel];
 }
 
@@ -545,6 +490,74 @@ void PlatformDriver::doControl() {
 		
 		setWheelProcessData(i, &rxdata);
 	}
+}
+
+void PlatformDriver::setTargetVelocity(double vx, double vy, double va) {
+	velocityPlatformController.setPlatformTargetVelocity(vx, vy, va);
+}
+
+void PlatformDriver::setCanChangeActive() {
+	canChangeActive = true;
+}
+
+void PlatformDriver::setMaxVelX(double x) {
+	velocityPlatformController.setMaxVelX(x);
+}
+
+void PlatformDriver::setMaxVelY(double x) {
+	velocityPlatformController.setMaxVelY(x);
+}
+
+void PlatformDriver::setMaxVelA(double x) {
+	velocityPlatformController.setMaxVelA(x);
+}
+
+float PlatformDriver::getMaxVelX() {
+	return velocityPlatformController.getMaxVelX();
+}
+
+float PlatformDriver::getMaxVelY() {
+	return velocityPlatformController.getMaxVelY();
+}
+
+float PlatformDriver::getMaxVelA() {
+	return velocityPlatformController.getMaxVelA();
+}
+
+void PlatformDriver::setMinVelX(double x) {
+	velocityPlatformController.setMinVelX(x);
+}
+
+void PlatformDriver::setMinVelY(double x) {
+	velocityPlatformController.setMinVelY(x);
+}
+
+void PlatformDriver::setMinVelA(double x) {
+	velocityPlatformController.setMinVelA(x);
+}
+
+void PlatformDriver::setMaxAccX(double x) {
+	velocityPlatformController.setMaxAccX(x);
+}
+
+void PlatformDriver::setMaxAccY(double x) {
+	velocityPlatformController.setMaxAccY(x);
+}
+
+void PlatformDriver::setMaxAccA(double x) {
+	velocityPlatformController.setMaxAccA(x);
+}
+
+void PlatformDriver::setMaxDecX(double x) {
+	velocityPlatformController.setMaxDecX(x);
+}
+
+void PlatformDriver::setMaxDecY(double x) {
+	velocityPlatformController.setMaxDecY(x);
+}
+
+void PlatformDriver::setMaxDecA(double x) {
+	velocityPlatformController.setMaxDecA(x);
 }
 
 } //namespace kelo

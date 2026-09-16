@@ -69,10 +69,8 @@ namespace kelo {
 
 struct WheelData {
 	bool enable;
-	
 	bool error;
 	bool errorTimestamp;
-
 };
 
 enum DriverState {
@@ -98,44 +96,38 @@ public:
 	virtual ~PlatformDriver();
 
 	virtual bool initEtherCAT2(ecx_contextt* ecx_context, int ecx_slavecount); 
-
 	virtual bool initEtherCAT(ec_slavet* ecx_slaves, int ecx_slavecount);
-	virtual bool step();
+	void reconnectSlave(int slave);
+	txpdo1_t* getWheelProcessData(unsigned int wheel);
+	void setWheelProcessData(unsigned int wheel, rxpdo1_t* data);
 	
+	virtual bool step();
 	virtual bool stepInit();
 	virtual bool stepReady();
 	virtual bool stepActive();
 	virtual bool stepError();
 
 	virtual void setTargetVelocity(double vx, double vy, double va);
-
-	txpdo1_t* getWheelProcessData(unsigned int wheel);
-	void setWheelProcessData(unsigned int wheel, rxpdo1_t* data);
-
-	void reconnectSlave(int slave);
-
 	void setCanChangeActive();
+	void setMaxVelX(double x);
+	void setMaxVelY(double x);
+	void setMaxVelA(double x);
+	void setMinVelX(double x);
+	void setMinVelY(double x);
+	void setMinVelA(double x);
+	void setMaxAccX(double x);
+	void setMaxAccY(double x);
+	void setMaxAccA(double x);
+	void setMaxDecX(double x);
+	void setMaxDecY(double x);
+	void setMaxDecA(double x);
 
-	void setMaxvlin(double x);
-	double getMaxvlin();
-	void setMaxva(double x);
-	double getMaxva();
-	void setMaxvlinacc(double x);
-	void setMaxangleacc(double x);
-	void setMaxvaacc(double x);
-	void setMaxvlindec(double x);
-	void setMaxvadec(double x);
-	void setFactorAngleaccVlin(double x);
-	void setFractionVelTolerance(double x);
-	void setFractionFactor(double x);
+	float getMaxVelX();
+	float getMaxVelY();
+	float getMaxVelA();
 
-	void setVheadingControlp(double x);
-	void setMaxvheading(double x);
-	void setWheelsetpointacc(double x);
-	void setWheelsetpointmin(double x);
+	const WheelData* getWheelData(unsigned int wheel);
 
-	const	WheelData* getWheelData(unsigned int wheel);
-	
 	int getDriverStatus();
 
 	void resetErrorFlags();
@@ -187,12 +179,6 @@ protected:
 	int firstWheel, nWheels;
 	std::vector<WheelConfig> wheelConfigs;
 	std::vector<WheelData> wheelData;
-
-	double maxvlin;
-	double maxva;
-	double maxvlinacc;
-	double maxangleacc;
-	double maxvaacc;
 
 	double wheelsetpointmin;
 	double wheelsetpointmax;

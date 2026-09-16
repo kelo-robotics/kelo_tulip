@@ -76,7 +76,7 @@ kelo::EtherCATModuleROS* createModule(rclcpp::Node::SharedPtr nh, std::string mo
 int main (int argc, char** argv)
 {
 	rclcpp::init(argc, argv);
-	auto nh = rclcpp::Node::make_shared("platform_driver");
+	auto nh = rclcpp::Node::make_shared("kelo_tulip");
 
 	nh->declare_parameter("modules.list", std::vector<std::string>{}); 
 	nh->declare_parameter("start_retry_delay", 0);
@@ -99,16 +99,6 @@ int main (int argc, char** argv)
 			return -1;
 			
 		rosModules.push_back(module);
-	}
-
-	// legacy config mode for master battery
-	int robileMasterBatteryEthercatNumber = nh->get_parameter("robile_master_battery_ethercat_number").as_int();
-	if (robileMasterBatteryEthercatNumber > 0) {	
-		kelo::EtherCATModuleROS* module = new kelo::RobileMasterBatteryROS();
-		if (!module || !module->init(nh, ""))
-			return -1;
-			
-		rosModules.push_back(module);		
 	}
 
 	// collect EtherCAT modules

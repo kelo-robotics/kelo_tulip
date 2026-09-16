@@ -151,9 +151,10 @@ protected:
 	bool debugMode;
 	bool activeByJoypad;
 
-	double joyVlinMax;
-	double joyVaMax;
-	double joyScale;
+	float joyVxMax;
+	float joyVyMax;
+	float joyVaMax;
+	float joyScale;
 	std::vector<float> prev_axes;
 
 	std::vector<double> prev_left_enc;

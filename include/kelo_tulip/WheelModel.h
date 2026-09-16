@@ -63,7 +63,7 @@ struct WheelModel {
 	double standbycurrent;
 	
 	WheelModel() {
-		name = "KELOdrive105";
+		name = "KD105";
 		active = true;
 		diameter = 0.105;
 		width = 0.040;

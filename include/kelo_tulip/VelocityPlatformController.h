@@ -42,7 +42,6 @@
  ******************************************************************************/
 
 
-
 #ifndef VELOCITY_PLATFORM_CONTROLLER_H
 #define VELOCITY_PLATFORM_CONTROLLER_H
 
@@ -55,56 +54,70 @@
 namespace kelo
 {
 
-    class VelocityPlatformController
-    {
+	class VelocityPlatformController
+	{
+		public:
+			VelocityPlatformController();
 
-        public:
-            VelocityPlatformController();
+			virtual ~VelocityPlatformController();
 
-            virtual ~VelocityPlatformController();
+			void initialise(const std::vector<WheelConfig>& wheel_configs);
 
-            void initialise(const std::vector<WheelConfig>& wheel_configs);
+			void setMaxVelX(float x);
+			void setMaxVelY(float x);
+			void setMaxVelA(float x);
+			void setMinVelX(float x);
+			void setMinVelY(float x);
+			void setMinVelA(float x);
+			void setMaxAccX(float x);
+			void setMaxAccY(float x);
+			void setMaxAccA(float x);
+			void setMaxDecX(float x);
+			void setMaxDecY(float x);
+			void setMaxDecA(float x);
+			float getMaxVelX();
+			float getMaxVelY();
+			float getMaxVelA();
 
-            void setPlatformMaxLinVelocity(float max_vel_linear);
-            void setPlatformMaxAngVelocity(float max_vel_angular);
-            void setPlatformMaxLinAcceleration(float max_acc_linear);
-            void setPlatformMaxAngAcceleration(float max_acc_angular);
-            void setPlatformMaxLinDeceleration(float max_dec_linear);
-            void setPlatformMaxAngDeceleration(float max_dec_angular);
-            
-            void calculatePlatformRampedVelocities();
+			void calculatePlatformRampedVelocities();
 
-            void calculateWheelTargetVelocity(const size_t &wheel_index,
-                                              const float &pivot_angle,
-                                              float &target_ang_vel_l,
-                                              float &target_ang_vel_r);
+			void calculateWheelTargetVelocity(const size_t &wheel_index,
+												const float &pivot_angle,
+												float &target_ang_vel_l,
+												float &target_ang_vel_r);
 
-            void setPlatformTargetVelocity(const float &vel_x,
-                                           const float &vel_y,
-                                           const float &vel_a);
+			void setPlatformTargetVelocity(const float &vel_x,
+											const float &vel_y,
+											const float &vel_a);
 
-            friend std::ostream& operator << (std::ostream &out,
-                                              const VelocityPlatformController& controller);
+			friend std::ostream& operator << (std::ostream &out,
+												const VelocityPlatformController& controller);
 
-        private:
+		private:
 
-            std::vector<WheelParamVelocity> wheel_params_;
+			std::vector<WheelParamVelocity> wheel_params_;
 
-            Attitude2D platform_target_vel_;
-            Attitude2D platform_ramped_vel_;           
+			Attitude2D platform_target_vel_;
+			Attitude2D platform_ramped_vel_;           
 
-        	  struct PlatformLimits {
-                float max_vel_linear;
-                float max_vel_angular;
-                float max_acc_linear;
-                float max_acc_angular;
-                float max_dec_linear;
-                float max_dec_angular;
-        	  } platform_limits_;
+			struct PlatformLimits {
+				float max_vel_x;
+				float max_vel_y;
+				float max_vel_a;
+				float min_vel_x;
+				float min_vel_y;
+				float min_vel_a;
+				float max_acc_x;
+				float max_acc_y;
+				float max_acc_a;
+				float max_dec_x;
+				float max_dec_y;
+				float max_dec_a;
+			} platform_limits_;
 
-        	  boost::posix_time::ptime time_last_ramping;
-        	  bool first_ramping_call;
-    };
+			boost::posix_time::ptime time_last_ramping;
+			bool first_ramping_call;
+	};
 
 } /* namespace kelo */
 
