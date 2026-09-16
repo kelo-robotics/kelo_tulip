@@ -181,7 +181,6 @@ protected:
 	std::vector<WheelData> wheelData;
 
 	double wheelsetpointmin;
-	double wheelsetpointmax;
 
 	volatile bool statusError;
 	volatile bool timestampError;

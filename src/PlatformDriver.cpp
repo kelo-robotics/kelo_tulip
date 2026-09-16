@@ -78,7 +78,6 @@ PlatformDriver::PlatformDriver(const std::vector<WheelConfig>& wheelConfigs, con
 	stepCount = 0;
 
 	wheelsetpointmin = 0.01;
-	wheelsetpointmax = 35.0;
 
 	current_ts = 0;
 	swErrorCount = 0;
@@ -481,8 +480,8 @@ void PlatformDriver::doControl() {
 		}
 
 		/* avoid sending very large values */
-		setpoint1 = Utils::clip(setpoint1, wheelsetpointmax, -wheelsetpointmax);
-		setpoint2 = Utils::clip(setpoint2, wheelsetpointmax, -wheelsetpointmax);
+		setpoint1 = Utils::clip(setpoint1, wheelConfigs[i].model.velocitylimit, -wheelConfigs[i].model.velocitylimit);
+		setpoint2 = Utils::clip(setpoint2, wheelConfigs[i].model.velocitylimit, -wheelConfigs[i].model.velocitylimit);
 
 		/* send calculated target velocity values to EtherCAT */
 		rxdata.setpoint1 = setpoint1;

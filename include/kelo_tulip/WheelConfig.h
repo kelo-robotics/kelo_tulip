@@ -50,14 +50,13 @@
 namespace kelo {
 
 struct WheelConfig {
+	WheelModel model;
 	int ethercatNumber;
 	double x;
 	double y;
 	double a;
 	bool enable;
 	bool reverseVelocity;
-	
-	WheelModel model;
 };
 
 } // namespace kelp
