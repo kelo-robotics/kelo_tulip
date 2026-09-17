@@ -76,7 +76,7 @@ kelo::EtherCATModuleROS* createModule(rclcpp::Node::SharedPtr nh, std::string mo
 int main (int argc, char** argv)
 {
 	rclcpp::init(argc, argv);
-	auto nh = rclcpp::Node::make_shared("kelo_tulip");
+	auto nh = rclcpp::Node::make_shared("platform_driver");
 
 	nh->declare_parameter("modules.list", std::vector<std::string>{}); 
 	nh->declare_parameter("start_retry_delay", 0);
