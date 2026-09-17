@@ -176,8 +176,8 @@ bool PlatformDriverROS::init(rclcpp::Node::SharedPtr nh, std::string configPrefi
 	statusPublisher = nh->create_publisher<std_msgs::msg::Int32>("~/status", 10);
 	joySubscriber = nh->create_subscription<sensor_msgs::msg::Joy>("/joy", 5, std::bind(&PlatformDriverROS::joyCallback, this, std::placeholders::_1));
 	cmdVelSubscriber = nh->create_subscription<geometry_msgs::msg::Twist>("/cmd_vel", 5, std::bind(&PlatformDriverROS::cmdVelCallback, this, std::placeholders::_1));
-	resetSubscriber = nh->create_subscription<std_msgs::msg::Empty>("reset", 1, std::bind(&PlatformDriverROS::resetCallback, this, std::placeholders::_1));
-	enableSubscriber = nh->create_subscription<std_msgs::msg::Int32MultiArray>("wheels_enable", 10, std::bind(&PlatformDriverROS::enableCallback, this, std::placeholders::_1));
+	resetSubscriber = nh->create_subscription<std_msgs::msg::Empty>("~/reset", 1, std::bind(&PlatformDriverROS::resetCallback, this, std::placeholders::_1));
+	enableSubscriber = nh->create_subscription<std_msgs::msg::Int32MultiArray>("~/wheels_enable", 10, std::bind(&PlatformDriverROS::enableCallback, this, std::placeholders::_1));
 	
 	odom_broadcaster = std::make_unique<tf2_ros::TransformBroadcaster>(nh);
 	
@@ -289,8 +289,8 @@ void PlatformDriverROS::readWheelConfig() {
 		config.reverseVelocity = true;
 		rclcpp::Parameter ecatNr, wheelx, wheely, wheela;
 		bool ok =
-		     nh->get_parameter(groupName + ".ethercat_number", ecatNr)
-		  && nh->get_parameter(groupName + ".x", wheelx)
+			   nh->get_parameter(groupName + ".ethercat_number", ecatNr)
+			&& nh->get_parameter(groupName + ".x", wheelx)
 			&& nh->get_parameter(groupName + ".y", wheely)
 			&& nh->get_parameter(groupName + ".a", wheela);
 		config.ethercatNumber = ecatNr.as_int();
@@ -352,18 +352,6 @@ void PlatformDriverROS::checkAndPublishSmartWheelStatus() {
 	}
 }
 
-double norm(double x) {
-	const double TWO_PI = 2.0 * M_PI;
-	while (x < -M_PI) {
-		x += TWO_PI;
-	}
-	while (x > M_PI) {
-		x -= TWO_PI;
-	}
-
-	return x;
-}
-
 void PlatformDriverROS::initializeEncoderValue() {
 	prev_left_enc.resize(nWheels, 0);
 	prev_right_enc.resize(nWheels, 0);
@@ -396,10 +384,11 @@ void PlatformDriverROS::calculateRobotVelocity(double& vx, double& vy, double& v
 		std::vector<double> encoderValue = driver->getEncoderValue(i);
 		double wl = (encoderValue[0] - prev_left_enc[i]) / dt;
 		double wr = -(encoderValue[1] - prev_right_enc[i]) / dt;
-		displacement += 0.5 * wheelConfigs[i].model.diameter * (fabs(norm(encoderValue[0] - prev_left_enc[i])) + fabs(norm(encoderValue[1] - prev_right_enc[i])));
+		displacement += 0.5 * wheelConfigs[i].model.diameter * (fabs(Utils::clipAngle(encoderValue[0] - prev_left_enc[i])) + 
+						fabs(Utils::clipAngle(encoderValue[1] - prev_right_enc[i])));
 		prev_left_enc[i] = encoderValue[0];
 		prev_right_enc[i] = encoderValue[1];
-		double theta = norm(swData->encoder_pivot - wheelConfigs[i].a); // encoder_offset can be obtained from the yaml file or smartWheelDriver class
+		double theta = Utils::clipAngle(swData->encoder_pivot - wheelConfigs[i].a); // encoder_offset can be obtained from the yaml file or smartWheelDriver class
 
 		if (!wheelConfigs[i].reverseVelocity) {
 			vx += r_w * ((wl + wr) * cos(theta)); // + 2 * s_d_ratio * (wl - wr) * sin(theta));
@@ -454,7 +443,7 @@ void PlatformDriverROS::calculateRobotPose(double vx, double vy, double va) {
 	//transform displacement to odom frame
 	odomx += dx * cos(odoma) - dy * sin(odoma);
 	odomy += dx * sin(odoma) + dy * cos(odoma);
-	odoma = norm(odoma + va * dt);
+	odoma = Utils::clipAngle(odoma + va * dt);
 }
 
 void PlatformDriverROS::calculateRobotVelocity2(double& vx, double& vy, double& va, double& displacement, double &dt) {
@@ -499,9 +488,9 @@ void PlatformDriverROS::calculateRobotVelocity2(double& vx, double& vy, double& 
 		}
 		else
 		{
-			wl = norm(encoder_1 - prev_left_enc[i]) / delta_ts;
-			wr = -norm(encoder_2 - prev_right_enc[i]) / delta_ts;
-			wp = norm(encoder_pivot - prev_pivot_enc[i]) / delta_ts;
+			wl = Utils::clipAngle(encoder_1 - prev_left_enc[i]) / delta_ts;
+			wr = -Utils::clipAngle(encoder_2 - prev_right_enc[i]) / delta_ts;
+			wp = Utils::clipAngle(encoder_pivot - prev_pivot_enc[i]) / delta_ts;
 			if(fabs(velocity_pivot) > 10 * M_PI) wp = velocity_pivot;
 			dt = delta_ts;
 		}
@@ -512,7 +501,7 @@ void PlatformDriverROS::calculateRobotVelocity2(double& vx, double& vy, double& 
 			wl *= -1.0;
 			wr *= -1.0;
 		}
-		double theta = norm(encoder_pivot - wheelConfigs[i].a); // encoder_offset can be obtained from the yaml file or smartWheelDriver class
+		double theta = Utils::clipAngle(encoder_pivot - wheelConfigs[i].a); // encoder_offset can be obtained from the yaml file or smartWheelDriver class
 		double sin_theta = sin(theta);
 		double cos_theta = cos(theta);
 		displacement = (wl + wr) * delta_ts; // for liveliness check
@@ -570,13 +559,13 @@ void PlatformDriverROS::calculateRobotPose2(double vx, double vy, double va, dou
 	double dx = vx * dt;
 	double dy = vy * dt;
 	// simplify circle movement by line between last and current location
-	double a_average = norm(odoma + (0.5 * va * dt));
+	double a_average = Utils::clipAngle(odoma + (0.5 * va * dt));
 	double sin_a = sin(a_average);
 	double cos_a = cos(a_average);
 	// transform displacement to odom frame
 	odomx += (dx * cos_a) - (dy * sin_a);
 	odomy += (dx * sin_a) + (dy * cos_a);
-	odoma = norm(odoma + (va * dt));
+	odoma = Utils::clipAngle(odoma + (va * dt));
 }
 
 void PlatformDriverROS::publishOdometry(double vx, double vy, double va) {
