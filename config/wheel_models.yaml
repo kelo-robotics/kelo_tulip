@@ -1,0 +1,31 @@
+platform_driver:
+  ros__parameters:
+    wheel_models:
+      list: ["KD105", "KD108", "KD165"]
+      KD105:
+        diameter: 0.105
+        width: 0.04
+        casteroffset: 0.01
+        wheeldistance: 0.08
+        velocitylimit: 100.0
+        currentlimit: 20.0
+        standbycurrent: 1.0
+        canPivot: true
+      KD108:
+        diameter: 0.108
+        width: 0.04
+        casteroffset: 0.01
+        wheeldistance: 0.08
+        velocitylimit: 100.0
+        currentlimit: 20.0
+        standbycurrent: 1.0
+        canPivot: true
+      KD165:
+        diameter: 0.165
+        width: 0.04
+        casteroffset: 0.01
+        wheeldistance: 0.08
+        velocitylimit: 100.0
+        currentlimit: 20.0
+        standbycurrent: 1.0
+        canPivot: true
