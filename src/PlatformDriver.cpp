@@ -164,17 +164,17 @@ bool PlatformDriver::stepInit() {
 	for (int wheel = 0; wheel < nWheels; wheel++)
 		if (!hasWheelStatusEnabled(wheel) || hasWheelStatusError(wheel))
 			ready = false;
-	
+
 	if (ready) {
 		state = DRIVER_STATE_READY;
 		std::cout << "PlatformDriver from INIT to READY" << std::endl;
 	}
-		
+
 	if (stepCount > 500 && !ready) {
 		std::cout << "Stopping platform driver, because wheels don't become ready." << std::endl;
 		return false;
 	}
-	
+
 	return true;
 }
 
@@ -189,7 +189,7 @@ bool PlatformDriver::stepReady() {
 		else if (!showedMessageChangeActive) {
 			std::cout << "platform driver is ready, but waiting for signal to become active." << std::endl;
 			showedMessageChangeActive = true;
-		}		
+		}
 	}
 
 	return true;
@@ -228,7 +228,6 @@ std::vector<double> PlatformDriver::getEncoderValue(int idx) {
 		std::cout << "Failed to return encoder value. Encoder index does not match" << std::endl;
 		return std::vector<double>();
 	}
-	
 	return sum_encoder[idx];
 }
 
@@ -252,7 +251,7 @@ bool PlatformDriver::hasWheelStatusError(unsigned int wheel) {
 
 	//return (status1 != STATUS1a && status1 != STATUS1b && status1 != STATUS1disabled) || (status2 != STATUS2);
 	return (status1 != STATUS1a && status1 != STATUS1b && status1 != STATUS1disabled) ||
-	       (status2 != STATUS2 && abs_sum_encoder[wheel][0] > encCalibrationTolerance && abs_sum_encoder[wheel][1] > encCalibrationTolerance);
+			(status2 != STATUS2 && abs_sum_encoder[wheel][0] > encCalibrationTolerance && abs_sum_encoder[wheel][1] > encCalibrationTolerance);
 }
 
 void PlatformDriver::updateStatusError() {
@@ -454,7 +453,7 @@ void PlatformDriver::doControl() {
 		else
 			rxdata.command1 = COM1_MODE_VELOCITY;
 		
-		rxdata.command2 = COM2_UNUSED;	
+		rxdata.command2 = COM2_UNUSED;
 		rxdata.limit1_p = wheelConfigs[i].model.currentlimit;
 		rxdata.limit1_n = -wheelConfigs[i].model.currentlimit;
 		rxdata.limit2_p = wheelConfigs[i].model.currentlimit;
@@ -486,7 +485,7 @@ void PlatformDriver::doControl() {
 		/* send calculated target velocity values to EtherCAT */
 		rxdata.setpoint1 = setpoint1;
 		rxdata.setpoint2 = setpoint2;
-		
+
 		setWheelProcessData(i, &rxdata);
 	}
 }
