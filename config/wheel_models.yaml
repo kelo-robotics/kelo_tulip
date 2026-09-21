@@ -12,20 +12,20 @@ platform_driver:
         standbycurrent: 1.0
         canPivot: true
       KD108:
-        diameter: 0.108
+        diameter: 0.107
         width: 0.04
         casteroffset: 0.01
-        wheeldistance: 0.08
+        wheeldistance: 0.1054
         velocitylimit: 100.0
-        currentlimit: 20.0
-        standbycurrent: 1.0
+        currentlimit: 1.0
+        standbycurrent: 0.1
         canPivot: true
       KD165:
         diameter: 0.165
-        width: 0.04
-        casteroffset: 0.01
-        wheeldistance: 0.08
+        width: 0.058
+        casteroffset: 0.015
+        wheeldistance: 0.184
         velocitylimit: 100.0
-        currentlimit: 20.0
-        standbycurrent: 1.0
+        currentlimit: 1.0
+        standbycurrent: 0.1
         canPivot: true
