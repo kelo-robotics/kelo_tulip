@@ -413,37 +413,32 @@ void PlatformDriver::updateEncoders() {
 void PlatformDriver::calculateRobotVelocitySimple(double& dt) {
 	std::vector<double> vel(3, 0);
 
-	for (int i = 0; i < nWheels; i++) {
-		double r_w = wheelConfigs[i].model.diameter / 2.0;
-		double d_w = wheelConfigs[i].model.wheeldistance;
-		double s_w = wheelConfigs[i].model.casteroffset;
-		double s_d_ratio = s_w / d_w;
+	if (dt > 0) {
+		for (int i = 0; i < nWheels; i++) {
+			double r_w = wheelConfigs[i].model.diameter / 2.0;
+			double d_w = wheelConfigs[i].model.wheeldistance;
+			double s_w = wheelConfigs[i].model.casteroffset;
+			double s_d_ratio = s_w / d_w;
 
-		txpdo1_t* swData = getWheelProcessData(i);
-		double wl = (swData->encoder_1 - prev_encoder[i][0]) / dt;
-		double wr = -(swData->encoder_2 - prev_encoder[i][1]) / dt;
-		prev_encoder[i][0] = swData->encoder_1;
-		prev_encoder[i][1] = swData->encoder_2;
-		prev_encoder[i][2] = swData->encoder_pivot;
+			txpdo1_t* swData = getWheelProcessData(i);
+			double wl = (swData->encoder_1 - prev_encoder[i][0]) / dt;
+			double wr = -(swData->encoder_2 - prev_encoder[i][1]) / dt;
+			prev_encoder[i][0] = swData->encoder_1;
+			prev_encoder[i][1] = swData->encoder_2;
+			prev_encoder[i][2] = swData->encoder_pivot;
 
-		double theta = Utils::clipAngle(swData->encoder_pivot - wheelConfigs[i].a); // encoder_offset can be obtained from the yaml file or smartWheelDriver class
-		if (!wheelConfigs[i].reverseVelocity) {
-			vel[0] += r_w * ((wl + wr) * cos(theta)); // + 2 * s_d_ratio * (wl - wr) * sin(theta));
-			vel[1] += r_w * ((wl + wr) * sin(theta)); // - 2 * s_d_ratio * (wl - wr) * cos(theta));
-		} else {
-			vel[0] -= r_w * ((wl + wr) * cos(theta)); // + 2 * s_d_ratio * (wl - wr) * sin(theta));
-			vel[1] -= r_w * ((wl + wr) * sin(theta)); // - 2 * s_d_ratio * (wl - wr) * cos(theta));
+			double theta = Utils::clipAngle(swData->encoder_pivot - wheelConfigs[i].a); // encoder_offset can be obtained from the yaml file or smartWheelDriver class
+			double dx = wheelConfigs[i].x;
+			double dy = wheelConfigs[i].y;
+			double dist = sqrt(dx * dx + dy * dy);
+			double wangle = atan2(dy, dx);
+			int sign = wheelConfigs[i].reverseVelocity ? -1 : 1;
+			vel[2] += r_w * (2 * (wr - wl) * s_d_ratio * cos(theta - wangle) + sign * (wr + wl) * sin(theta - wangle)) / dist;
+			vel[0] += sign * r_w * ((wl + wr) * cos(theta)) + dy * vel[2]; // + sign * 2 * s_d_ratio * (wl - wr) * sin(theta));
+			vel[1] += sign * r_w * ((wl + wr) * sin(theta)) - dx * vel[2]; // - sign * 2 * s_d_ratio * (wl - wr) * cos(theta));
 		}
-		double wangle = atan2(wheelConfigs[i].y, wheelConfigs[i].x);
-		double d = sqrt(wheelConfigs[i].x * wheelConfigs[i].x + wheelConfigs[i].y * wheelConfigs[i].y);
-		if (!wheelConfigs[i].reverseVelocity) {
-			vel[2] += r_w * (2 * (wr - wl) * s_d_ratio * cos(theta - wangle) + (wr + wl) * sin(theta - wangle)) / d;
-		} else{
-			vel[2] += r_w * (2 * (wr - wl) * s_d_ratio * cos(theta - wangle) - (wr + wl) * sin(theta - wangle)) / d;
-		}			
-		//vel[2] += r_w * (wr + wl) * sin(theta - wangle) / d;
-		//vel[2] += 4*swData->gyro_y;
 	}
+
 	// averaging the wheel velocity
 	int nHubWheels = 2 * nWheels;
 	if (nWheels > 0) {
