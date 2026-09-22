@@ -48,7 +48,6 @@
 
 #include "kelo_tulip/EtherCATModuleROS.h"
 #include "kelo_tulip/PlatformDriver.h"
-#include "kelo_tulip/Utils.h"
 #include "kelo_tulip/msg/kelo_drives_input.hpp"
 #include "tf2_ros/transform_broadcaster.h"
 #if __has_include("tf2/LinearMath/Quaternion.hpp")
@@ -103,12 +102,7 @@ protected:
 	void readWheelConfig();
 	void checkAndPublishSmartWheelStatus();
 	
-	void initializeEncoderValue();
-	void calculateRobotVelocity(double& vx, double& vy, double& va, double& displacement);
-	void calculateRobotPose(double vx, double vy, double va);
-	void calculateRobotVelocity2(double& vx, double& vy, double& va, double& displacement, double &dt);
-	void calculateRobotPose2(double vx, double vy, double va, double dt);
-	void publishOdometry(double vx, double vy, double va);
+	void publishOdometry();
 	void createOdomToBaseLinkTransform(geometry_msgs::msg::TransformStamped& odom_trans);
 
 	void publishProcessDataInput();
@@ -158,15 +152,6 @@ protected:
 	float joyScale;
 	std::vector<float> prev_axes;
 
-	std::vector<double> prev_left_enc;
-	std::vector<double> prev_right_enc;
-	std::vector<double> prev_pivot_enc;
-	std::vector<uint64_t> prev_ts;
-
-	double odomx;
-	double odomy;
-	double odoma;
-	
 	rclcpp::Node::SharedPtr nh;
 };
 

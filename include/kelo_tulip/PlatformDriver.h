@@ -107,7 +107,18 @@ public:
 	virtual bool stepActive();
 	virtual bool stepError();
 
+	void updateOdometry();
+	void initializeEncoders();
+	void calculateRobotVelocitySimple(double& dt);
+	void calculateRobotVelocityWeighted(double& dt);
+	void calculateRobotPoseArc(double dt);
+	void calculateRobotPoseMidpoint(double dt);
+	std::vector<double> getOdometryVelocity();
+	std::vector<double> getOdometryPose();
+
 	virtual void setTargetVelocity(double vx, double vy, double va);
+	void setPoseIntegrationMethod(std::string method);
+	void setVelocityCalculationMethod(std::string method);
 	void setCanChangeActive();
 	void setMaxVelX(double x);
 	void setMaxVelY(double x);
@@ -133,10 +144,8 @@ public:
 	void resetErrorFlags();
 	void setWheelsEnable(std::vector<int> values);
 
-	std::vector<double> getEncoderValue(int idx);
-
 	void SetState(int wheel, uint16_t state);
-		
+
 protected:
 	int checkSmartwheelTimestamp();
 	void updateEncoders();
@@ -166,24 +175,30 @@ protected:
 	std::vector<long unsigned int> wheel_setpoint_ts;
 	std::vector<long unsigned int> wheel_sensor_ts;
 	unsigned int swErrorCount;
-	double curr_setpoint1, curr_setpoint2;
-	std::vector<std::vector<double> > prev_encoder;
-	std::vector<std::vector<double> > sum_encoder;
-	std::vector<std::vector<double> > abs_sum_encoder;
-	bool encoderInitialized;
-	double encCalibrationTolerance;
 	volatile bool ethercatWkcError;
 	volatile bool flagReconnectSlave;
-	std::vector<bool> wheelEnabled;
-	
+
 	int firstWheel, nWheels;
 	std::vector<WheelConfig> wheelConfigs;
 	std::vector<WheelData> wheelData;
 
 	double wheelsetpointmin;
 
+	std::vector<bool> wheelEnabled;
 	volatile bool statusError;
 	volatile bool timestampError;
+
+	bool encoderInitialized;
+	double encCalibrationTolerance;
+	std::vector<std::vector<double> > prev_encoder;
+	std::vector<uint64_t> prev_ts;
+	std::vector<double> odom_vel;
+	std::vector<double> odom_pose;
+	double abs_displacement;
+	std::chrono::steady_clock::time_point tLastOdom;
+	 
+	std::string pose_integration_method;
+	std::string vel_calculation_method;
 
 private:
 	PlatformDriver(const PlatformDriver&);
