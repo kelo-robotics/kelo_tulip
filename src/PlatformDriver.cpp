@@ -133,7 +133,7 @@ bool PlatformDriver::initEtherCAT(ec_slavet* ecx_slaves, int ecx_slavecount) {
 			return false;
 		}
 
-		if (ecx_slaves[slave].eep_id != 24137745 && ecx_slaves[slave].eep_id != 0 && ecx_slaves[slave].eep_id != 0x17010091 && 
+		if (ecx_slaves[slave].eep_id != 24137745 && ecx_slaves[slave].eep_id != 268448266 && ecx_slaves[slave].eep_id != 0 && ecx_slaves[slave].eep_id != 0x17010091 && 
 			ecx_slaves[slave].eep_id != 0x02001001  && ecx_slaves[slave].eep_id != 0x10003205) {
 			std::cout << "EtherCAT slave #" << i << " has wrong id: " << ecx_slaves[slave].eep_id << std::endl;
 			return false;

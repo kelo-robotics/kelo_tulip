@@ -11,6 +11,7 @@
     #va_dec_max: 1.0  # rad / s^2
 
     wheel_models:
+      list: ["KD108"]
       KD108:
         diameter: 0.107
         width: 0.04
