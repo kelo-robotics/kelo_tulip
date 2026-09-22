@@ -400,7 +400,7 @@ void PlatformDriverROS::calculateRobotVelocity(double& vx, double& vy, double& v
 		displacement += 0.5 * wheelConfigs[i].model.diameter * (fabs(norm(encoderValue[0] - prev_left_enc[i])) + fabs(norm(encoderValue[1] - prev_right_enc[i])));
 		prev_left_enc[i] = encoderValue[0];
 		prev_right_enc[i] = encoderValue[1];
-		double theta = norm(swData->encoder_pivot - wheelConfigs[i].a); // encoder_offset can be obtained from the yaml file or smartWheelDriver class
+		double theta = norm(swData->Pivot_position - wheelConfigs[i].a); // encoder_offset can be obtained from the yaml file or smartWheelDriver class
 
 		if (!wheelConfigs[i].reverseVelocity) {
 			vx += r_w * ((wl + wr) * cos(theta)); // + 2 * s_d_ratio * (wl - wr) * sin(theta));
@@ -479,14 +479,14 @@ void PlatformDriverROS::calculateRobotVelocity2(double& vx, double& vy, double& 
 		// read mutiple times if data has changed while reading
 		do
 		{
-			sensor_ts = swData->sensor_ts;
-			encoder_1 = swData->encoder_1;
-			encoder_2 = swData->encoder_2;
-			encoder_pivot = swData->encoder_pivot;
-			velocity_1 = swData->velocity_1;
-			velocity_2 = swData->velocity_2;
-			velocity_pivot = swData->velocity_pivot;
-		} while ((sensor_ts != swData->sensor_ts) && --repcnt);
+			sensor_ts = swData->Loop_ts;
+			encoder_1 = swData->M1_position;
+			encoder_2 = swData->M2_position;
+			encoder_pivot = swData->Pivot_position;
+			velocity_1 = swData->M1_velocity;
+			velocity_2 = swData->M2_velocity;
+			velocity_pivot = swData->Pivot_velocity;
+		} while ((sensor_ts != swData->Loop_ts) && --repcnt);
 		double delta_ts = (sensor_ts - prev_ts[i]) * 0.000000001;
 		prev_ts[i] = sensor_ts;
 
@@ -629,48 +629,48 @@ void PlatformDriverROS::publishProcessDataInput() {
 	for (int i = 0; i < nWheels; i++) {
 		txpdo1_t* swData = driver->getWheelProcessData(i);
 		kelo_tulip::msg::KeloDriveInput wheel;
-		wheel.ddata = swData->ddata;
-		wheel.status1 = swData->status1;
-		wheel.status2 = swData->status2;
-		wheel.sensor_ts = swData->sensor_ts;
-		wheel.setpoint_ts = swData->setpoint_ts;
-		wheel.encoder_1 = swData->encoder_1;
-		wheel.velocity_1 = swData->velocity_1;
-		wheel.current_1_d = swData->current_1_d;
-		wheel.current_1_q = swData->current_1_q;
-		wheel.current_1_u = swData->current_1_u;
-		wheel.current_1_v = swData->current_1_v;
-		wheel.current_1_w = swData->current_1_w;
-		wheel.voltage_1 = swData->voltage_1;
-		wheel.voltage_1_u = swData->voltage_1_u;
-		wheel.voltage_1_v = swData->voltage_1_v;
-		wheel.voltage_1_w = swData->voltage_1_w;
-		wheel.temperature_1 = swData->temperature_1;
-		wheel.encoder_2 = swData->encoder_2;
-		wheel.velocity_2 = swData->velocity_2;
-		wheel.current_2_d = swData->current_2_d;
-		wheel.current_2_q = swData->current_2_q;
-		wheel.current_2_u = swData->current_2_u;
-		wheel.current_2_v = swData->current_2_v;
-		wheel.current_2_w = swData->current_2_w;
-		wheel.voltage_2 = swData->voltage_2;
-		wheel.voltage_2_u = swData->voltage_2_u;
-		wheel.voltage_2_v = swData->voltage_2_v;
-		wheel.voltage_2_w = swData->voltage_2_w;
-		wheel.temperature_2 = swData->temperature_2;
-		wheel.encoder_pivot = swData->encoder_pivot;
-		wheel.velocity_pivot = swData->velocity_pivot;
-		wheel.voltage_bus = swData->voltage_bus;
-		wheel.imu_ts = swData->imu_ts;
-		wheel.accel_x = swData->accel_x;
-		wheel.accel_y = swData->accel_y;
-		wheel.accel_z = swData->accel_z;
-		wheel.gyro_x = swData->gyro_x;
-		wheel.gyro_y = swData->gyro_y;
-		wheel.gyro_z = swData->gyro_z;
-		wheel.temperature_imu = swData->temperature_imu;
-		wheel.pressure = swData->pressure;
-		wheel.current_in = swData->current_in;
+		wheel.ddata = swData->Ddata;
+		wheel.status1 = swData->Status1;
+		wheel.status2 = swData->Status2;
+		wheel.loop_ts = swData->Loop_ts;
+		wheel.ecat_ts = swData->Ecat_ts;
+		wheel.m1_position = swData->M1_position;
+		wheel.m1_velocity = swData->M1_velocity;
+		wheel.m1_torque = swData->M1_torque;
+		wheel.m1_temperature = swData->M1_temperature;
+		wheel.m1_mv1 = swData->M1_mv1;
+		wheel.m1_mv2 = swData->M1_mv2;
+		wheel.m1_mv3 = swData->M1_mv3;
+		wheel.m1_mv4 = swData->M1_mv4;
+		wheel.m1_mv5 = swData->M1_mv5;
+		wheel.m2_position = swData->M2_position;
+		wheel.m2_velocity = swData->M2_velocity;
+		wheel.m2_torque = swData->M2_torque;
+		wheel.m2_temperature = swData->M2_temperature;
+		wheel.m2_mv1 = swData->M2_mv1;
+		wheel.m2_mv2 = swData->M2_mv2;
+		wheel.m2_mv3 = swData->M2_mv3;
+		wheel.m2_mv4 = swData->M2_mv4;
+		wheel.m2_mv5 = swData->M2_mv5;
+		wheel.pivot_position = swData->Pivot_position;
+		wheel.pivot_velocity = swData->Pivot_velocity;
+		wheel.sys_bus_voltage = swData->Sys_bus_voltage;
+		wheel.sys_bus_current = swData->Sys_bus_current;
+		wheel.sys_board_temperature = swData->Sys_board_temperature;
+		wheel.sys_ps_temperature = swData->Sys_ps_temperature;
+		wheel.gen_mv1 = swData->Gen_mv1;
+		wheel.gen_mv2 = swData->Gen_mv2;
+		wheel.gen_mv3 = swData->Gen_mv3;
+		wheel.gen_mv4 = swData->Gen_mv4;
+		wheel.gen_mv5 = swData->Gen_mv5;
+		wheel.gen_mv6 = swData->Gen_mv6;
+		wheel.gen_mv7 = swData->Gen_mv7;
+		wheel.gen_mv8 = swData->Gen_mv8;
+		wheel.gen_mv9 = swData->Gen_mv9;
+		wheel.gen_mv10 = swData->Gen_mv10;
+		wheel.gen_mv11 = swData->Gen_mv11;
+		wheel.gen_mv12 = swData->Gen_mv12;
+		wheel.gen_mv13 = swData->Gen_mv13;
 		msg.wheels.push_back(wheel);
 	}
 	processDataInputPublisher->publish(msg);
@@ -680,7 +680,7 @@ void PlatformDriverROS::publishBattery() {
 	std_msgs::msg::Float32 msg;
 	double volt = 0;
 	for (unsigned int i = 0; i < wheelConfigs.size(); i++) {
-		double x = driver->getWheelProcessData(i)->voltage_bus;
+		double x = driver->getWheelProcessData(i)->Sys_bus_voltage;
 		if (x > volt)
 			volt = x;
 	}	

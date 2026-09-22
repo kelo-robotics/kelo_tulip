@@ -151,7 +151,7 @@ bool PlatformDriver::step() {
 
 	// TODO check if should take timestamp differently, or from each wheel separately
 	if (nWheels > 0)
-		current_ts = processData[0].sensor_ts; // TODO: atleast use firstWheel
+		current_ts = processData[0].Loop_ts; // TODO: atleast use firstWheel
 	
 	updateStatusError();
 	updateEncoders();
@@ -298,7 +298,7 @@ const	WheelData* PlatformDriver::getWheelData(unsigned int wheel) {
 }
 
 bool PlatformDriver::hasWheelStatusEnabled(unsigned int wheel) {
-	int status1 = processData[wheel].status1;
+	int status1 = processData[wheel].Status1;
 	return (status1 & STAT1_ENABLED1) > 0 && (status1 & STAT1_ENABLED2) > 0;
 }
 
@@ -308,8 +308,8 @@ bool PlatformDriver::hasWheelStatusError(unsigned int wheel) {
 	const int STATUS1disabled = 60;
 	const int STATUS2 = 2051;
 
-	int status1 = processData[wheel].status1;
-	int status2 = processData[wheel].status2;
+	int status1 = processData[wheel].Status1;
+	int status2 = processData[wheel].Status2;
 
 	//return (status1 != STATUS1a && status1 != STATUS1b && status1 != STATUS1disabled) || (status2 != STATUS2);
 	return (status1 != STATUS1a && status1 != STATUS1b && status1 != STATUS1disabled) ||
@@ -319,8 +319,8 @@ bool PlatformDriver::hasWheelStatusError(unsigned int wheel) {
 void PlatformDriver::updateStatusError() {
 	for (int i = 0; i < nWheels; i++) {
 		if (hasWheelStatusError(i)) {
-			int s1 = processData[i].status1;
-			int s2 = processData[i].status2;		
+			int s1 = processData[i].Status1;
+			int s2 = processData[i].Status2;		
 			if (!statusError) {
 				std::cout << "Status error: wheel=" << i << ", status1=" << s1 << ", status2=" << s2 << std::endl;
 				statusError = true;
@@ -328,8 +328,8 @@ void PlatformDriver::updateStatusError() {
 		}
 
 		if (!hasWheelStatusEnabled(i) && state != DRIVER_STATE_INIT) {
-			int s1 = processData[i].status1;
-			int s2 = processData[i].status2;		
+			int s1 = processData[i].Status1;
+			int s2 = processData[i].Status2;		
 			if (!statusError) {
 				std::cout << "Wheel got disabled: wheel=" << i << ", status1=" << s1 << ", status2=" << s2 << std::endl;
 				statusError = true;
@@ -364,8 +364,8 @@ void PlatformDriver::resetErrorFlags() {
 
 	for (int i = 0; i < nWheels; i++) {
 		txpdo1_t* swData = getWheelProcessData(i);
-		wheel_sensor_ts[i] = swData->sensor_ts;
-		wheel_setpoint_ts[i] = swData->setpoint_ts;
+		wheel_sensor_ts[i] = swData->Loop_ts;
+		wheel_setpoint_ts[i] = swData->Ecat_ts;
 	}
 }
 
@@ -391,13 +391,13 @@ int PlatformDriver::checkSmartwheelTimestamp() {
 		txpdo1_t* swData = getWheelProcessData(i);
 		bool error = false;
 
-		if (wheel_sensor_ts[i] < swData->sensor_ts)
-			wheel_sensor_ts[i] = swData->sensor_ts;
+		if (wheel_sensor_ts[i] < swData->Loop_ts)
+			wheel_sensor_ts[i] = swData->Loop_ts;
 		else
 			error = true;
 
-		if (wheel_setpoint_ts[i] < swData->setpoint_ts)
-			wheel_setpoint_ts[i] = swData->setpoint_ts;
+		if (wheel_setpoint_ts[i] < swData->Ecat_ts)
+			wheel_setpoint_ts[i] = swData->Ecat_ts;
 		else
 			error = true;
 
@@ -436,8 +436,8 @@ void PlatformDriver::updateEncoders() {
 	if(!encoderInitialized) {
 		for (int i = 0; i < nWheels; i++) {
 			txpdo1_t* wData = getWheelProcessData(i);
-			prev_encoder[i][0] = wData->encoder_1;
-			prev_encoder[i][1] = wData->encoder_2;
+			prev_encoder[i][0] = wData->M1_position;
+			prev_encoder[i][1] = wData->M2_position;
 		}
 		encoderInitialized = true;
 	}
@@ -445,8 +445,8 @@ void PlatformDriver::updateEncoders() {
 	//count accumulative encoder value
 	for (int i = 0; i < nWheels; i++) {
 		txpdo1_t* wData = getWheelProcessData(i);
-		double curr_encoder1 = wData->encoder_1;
-		double curr_encoder2 = wData->encoder_2;
+		double curr_encoder1 = wData->M1_position;
+		double curr_encoder2 = wData->M2_position;
 		if (fabs(curr_encoder1 - prev_encoder[i][0]) > M_PI) {
 			if (curr_encoder1 < prev_encoder[i][0]) {
 				sum_encoder[i][0] += curr_encoder1 - prev_encoder[i][0] + 2 * M_PI;
@@ -528,7 +528,7 @@ void PlatformDriver::doControl() {
 		float setpoint1, setpoint2;
 
 		/* calculate wheel target velocity */
-		velocityPlatformController.calculateWheelTargetVelocity(i, wheel_data->encoder_pivot,
+		velocityPlatformController.calculateWheelTargetVelocity(i, wheel_data->Pivot_position,
                                                                 setpoint2, setpoint1);
 		setpoint2 *= -1; // because of inverted frame
 
