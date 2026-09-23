@@ -89,6 +89,7 @@ PlatformDriver::PlatformDriver(const std::vector<WheelConfig>& wheelConfigs, con
 	encCalibrationTolerance = 100.0;
 	abs_displacement = 0;
 	prev_encoder.resize(nWheels, std::vector<double> (3, 0));
+	prev_ts.resize(nWheels, 0);
 	odom_vel.resize(3, 0);
 	odom_pose.resize(3, 0);
 	wheel_setpoint_ts.resize(nWheels, 0);
@@ -675,6 +676,18 @@ void PlatformDriver::setTargetVelocity(double vx, double vy, double va) {
 	velocityPlatformController.setPlatformTargetVelocity(vx, vy, va);
 }
 
+void PlatformDriver::setOdometryPoseIntegrationMethod(std::string method) {
+	pose_integration_method = method;
+}
+
+void PlatformDriver::setOdometryVelocityCalculationMethod(std::string method) {
+	vel_calculation_method = method;
+}
+
+void PlatformDriver::setControlMethod(std::string method) {
+	velocityPlatformController.setControlMethod(method);
+}
+
 std::vector<double> PlatformDriver::getOdometryVelocity() {
 	return odom_vel;
 }
@@ -745,14 +758,6 @@ void PlatformDriver::setMaxDecY(double x) {
 
 void PlatformDriver::setMaxDecA(double x) {
 	velocityPlatformController.setMaxDecA(x);
-}
-
-void PlatformDriver::setPoseIntegrationMethod(std::string method) {
-	pose_integration_method = method;
-}
-
-void PlatformDriver::setVelocityCalculationMethod(std::string method) {
-	vel_calculation_method = method;
 }
 
 } //namespace kelo

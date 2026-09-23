@@ -73,6 +73,8 @@ namespace kelo
 		platform_limits_.max_dec_a = -0.5;
         
 		first_ramping_call = true;
+		control_method = ControlMethod::PIVOT_STEER;
+		pivot_vel_damping_gain = 0.9;
 	}
 
 	VelocityPlatformController::~VelocityPlatformController()
@@ -177,6 +179,21 @@ namespace kelo
 			float &target_ang_vel_l,
 			float &target_ang_vel_r)
 	{
+		if (control_method == ControlMethod::KINEMATIC_PROJECTION) {
+			calculateWheelTargetVelocityKinematicProjection(
+				wheel_index, raw_pivot_angle, target_ang_vel_l, target_ang_vel_r);
+		} else {
+			calculateWheelTargetVelocityPivotSteer(
+				wheel_index, raw_pivot_angle, target_ang_vel_l, target_ang_vel_r);
+		}
+	}
+
+	void VelocityPlatformController::calculateWheelTargetVelocityPivotSteer(
+			const size_t &wheel_index,
+			const float &raw_pivot_angle,
+			float &target_ang_vel_l,
+			float &target_ang_vel_r)
+	{
 		/* command 0 angular vel when platform has been commanded 0 vel
 		* If this is not done, then the wheels pivot to face front of platform
 		* even when the platform is commanded zero velocity.
@@ -257,6 +274,67 @@ namespace kelo
 		target_ang_vel_l = target_vel_l * wheel_param.linear_to_angular_velocity;
 		target_ang_vel_r = target_vel_r * wheel_param.linear_to_angular_velocity;
 	}
+	
+	void VelocityPlatformController::calculateWheelTargetVelocityKinematicProjection(
+			const size_t &wheel_index,
+			const float &raw_pivot_angle,
+			float &target_ang_vel_l,
+			float &target_ang_vel_r)
+	{
+		/* command 0 angular vel when platform has been commanded 0 vel
+		 * If this is not done, then the wheels pivot to face front of platform
+		 * even when the platform is commanded zero velocity.
+		 */
+		if ( platform_ramped_vel_.x == 0 && platform_ramped_vel_.y == 0 && platform_ramped_vel_.a == 0 )
+		{
+			target_ang_vel_l = 0.0f;
+			target_ang_vel_r = 0.0f;
+			return;
+		}
+
+		const WheelParamVelocity &wheel_param = wheel_params_[wheel_index];
+
+		/* pivot angle w.r.t. front of platform (between -pi and pi) */
+		float pivot_angle = Utils::clipAngle(raw_pivot_angle - wheel_param.pivot_offset);
+
+		/* pivot angle to unity vector */
+		Point2D unit_pivot_vector;
+		unit_pivot_vector.x = cos(pivot_angle);
+		unit_pivot_vector.y = sin(pivot_angle); 
+
+		/* velocity target vector at pivot position */
+		Point2D target_vel_at_pivot;
+		target_vel_at_pivot.x = platform_ramped_vel_.x - (platform_ramped_vel_.a * wheel_param.pivot_position.y);
+		target_vel_at_pivot.y = platform_ramped_vel_.y + (platform_ramped_vel_.a * wheel_param.pivot_position.x);
+
+		/* Project on measured pivot angle */
+		float target_vel_proj_at_pivot = ((target_vel_at_pivot.x * unit_pivot_vector.x) + (target_vel_at_pivot.y * unit_pivot_vector.y));
+		float target_vel_normal_at_pivot = ((target_vel_at_pivot.y * unit_pivot_vector.x) - (target_vel_at_pivot.x * unit_pivot_vector.y));
+        
+		/* Add damping to the normal velocity */
+		float vel_lin = sqrt(target_vel_at_pivot.x * target_vel_at_pivot.x + target_vel_at_pivot.y * target_vel_at_pivot.y);
+		float max_vx = std::max(platform_limits_.max_vel_x, fabs(platform_limits_.min_vel_x));
+		float max_vy = std::max(platform_limits_.max_vel_y, fabs(platform_limits_.min_vel_y));
+		float max_linear_vel = sqrt(max_vx * max_vx + max_vy * max_vy);
+		float damping = pivot_vel_damping_gain * vel_lin / max_linear_vel;
+		target_vel_normal_at_pivot -= damping * target_vel_normal_at_pivot;
+        
+		/* Calculate wheel velocities*/
+		float vel_l = target_vel_proj_at_pivot + (target_vel_normal_at_pivot * (wheel_param.relative_position_l.y / wheel_param.relative_position_l.x));
+		float vel_r = target_vel_proj_at_pivot + (target_vel_normal_at_pivot * (wheel_param.relative_position_r.y / wheel_param.relative_position_r.x));
+
+		if (wheel_param.reverse_velocity)
+		{
+			vel_l *= -1;
+			vel_r *= -1;
+		}
+		float target_vel_l = Utils::clip(vel_l, wheel_param.max_linear_velocity, -wheel_param.max_linear_velocity);
+		float target_vel_r = Utils::clip(vel_r, wheel_param.max_linear_velocity, -wheel_param.max_linear_velocity);
+
+		/* convert from linear to angular velocity */
+		target_ang_vel_l = target_vel_l * wheel_param.linear_to_angular_velocity;
+		target_ang_vel_r = target_vel_r * wheel_param.linear_to_angular_velocity;
+	}
 
 	std::ostream& operator << (std::ostream &out, const VelocityPlatformController& controller)
 	{
@@ -282,6 +360,18 @@ namespace kelo
 		platform_target_vel_.x = ( fabs(vel_x) < 0.0000001 ) ? 0.0 : vel_x;
 		platform_target_vel_.y = ( fabs(vel_y) < 0.0000001 ) ? 0.0 : vel_y;
 		platform_target_vel_.a = ( fabs(vel_a) < 0.0000001 ) ? 0.0 : vel_a;
+	}
+
+	void VelocityPlatformController::setControlMethod(std::string method)
+	{
+		if (method == "pivot_steer") {
+			control_method = ControlMethod::PIVOT_STEER;
+		} 
+		else if (method == "kinematic_projection") {
+			control_method = ControlMethod::KINEMATIC_PROJECTION;
+		} else {
+			std::cout << "Control method is not supported. Using the default controller" << std::endl;
+		}
 	}
 
 	void VelocityPlatformController::setMaxVelX(float x)

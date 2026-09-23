@@ -120,35 +120,38 @@ bool PlatformDriverROS::init(rclcpp::Node::SharedPtr nh, std::string configPrefi
 	// set odometry calculation methods:
 	rclcpp::Parameter method;
 	if (nh->get_parameter("odometry.velocity_calculation_method", method))
-		driver->setVelocityCalculationMethod(method.as_string());
+		driver->setOdometryVelocityCalculationMethod(method.as_string());
 	if (nh->get_parameter("odometry.pose_integration_method", method))
-		driver->setPoseIntegrationMethod(method.as_string());
+		driver->setOdometryPoseIntegrationMethod(method.as_string());
 
 	// set driver control parameters
 	rclcpp::Parameter x;
-	if (nh->get_parameter("control_limits.vel.max.x", x))
+	if (nh->get_parameter("control.method", x))
+		driver->setControlMethod(x.as_string());
+		
+	if (nh->get_parameter("control.limits.vel.max.x", x))
 		driver->setMaxVelX(fabs(x.as_double()));
-	if (nh->get_parameter("control_limits.vel.max.y", x))
+	if (nh->get_parameter("control.limits.vel.max.y", x))
 		driver->setMaxVelY(fabs(x.as_double()));
-	if (nh->get_parameter("control_limits.vel.max.a", x))
+	if (nh->get_parameter("control.limits.vel.max.a", x))
 		driver->setMaxVelA(fabs(x.as_double()));
-	if (nh->get_parameter("control_limits.vel.min.x", x))
+	if (nh->get_parameter("control.limits.vel.min.x", x))
 		driver->setMinVelX(-fabs(x.as_double()));
-	if (nh->get_parameter("control_limits.vel.min.y", x))
+	if (nh->get_parameter("control.limits.vel.min.y", x))
 		driver->setMinVelY(-fabs(x.as_double()));
-	if (nh->get_parameter("control_limits.vel.min.a", x))
+	if (nh->get_parameter("control.limits.vel.min.a", x))
 		driver->setMinVelA(-fabs(x.as_double()));
-	if (nh->get_parameter("control_limits.acc.max.x", x))
+	if (nh->get_parameter("control.limits.acc.max.x", x))
 		driver->setMaxAccX(fabs(x.as_double()));
-	if (nh->get_parameter("control_limits.acc.max.y", x))
+	if (nh->get_parameter("control.limits.acc.max.y", x))
 		driver->setMaxAccY(fabs(x.as_double()));
-	if (nh->get_parameter("control_limits.acc.max.a", x))
+	if (nh->get_parameter("control.limits.acc.max.a", x))
 		driver->setMaxAccA(fabs(x.as_double()));
-	if (nh->get_parameter("control_limits.dec.max.x", x))
+	if (nh->get_parameter("control.limits.dec.max.x", x))
 		driver->setMaxDecX(-fabs(x.as_double()));
-	if (nh->get_parameter("control_limits.dec.max.y", x))
+	if (nh->get_parameter("control.limits.dec.max.y", x))
 		driver->setMaxDecY(-fabs(x.as_double()));
-	if (nh->get_parameter("control_limits.dec.max.a", x))
+	if (nh->get_parameter("control.limits.dec.max.a", x))
 		driver->setMaxDecA(-fabs(x.as_double()));
 
 	joyVxMax = driver->getMaxVelX();

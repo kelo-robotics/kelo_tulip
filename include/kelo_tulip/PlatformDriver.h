@@ -117,8 +117,9 @@ public:
 	std::vector<double> getOdometryPose();
 
 	virtual void setTargetVelocity(double vx, double vy, double va);
-	void setPoseIntegrationMethod(std::string method);
-	void setVelocityCalculationMethod(std::string method);
+	void setOdometryPoseIntegrationMethod(std::string method);
+	void setOdometryVelocityCalculationMethod(std::string method);
+	void setControlMethod(std::string method);
 	void setCanChangeActive();
 	void setMaxVelX(double x);
 	void setMaxVelY(double x);

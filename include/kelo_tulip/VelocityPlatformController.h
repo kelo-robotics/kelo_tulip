@@ -63,6 +63,21 @@ namespace kelo
 
 			void initialise(const std::vector<WheelConfig>& wheel_configs);
 
+			void calculatePlatformRampedVelocities();
+
+			void calculateWheelTargetVelocity(const size_t &wheel_index, const float &pivot_angle,
+												float &target_ang_vel_l, float &target_ang_vel_r);
+
+			void calculateWheelTargetVelocityPivotSteer(const size_t &wheel_index, const float &pivot_angle,
+												float &target_ang_vel_l, float &target_ang_vel_r);
+
+			void calculateWheelTargetVelocityKinematicProjection(const size_t &wheel_index, const float &pivot_angle,
+												float &target_ang_vel_l, float &target_ang_vel_r);
+
+			void setPlatformTargetVelocity(const float &vel_x, const float &vel_y, const float &vel_a);
+
+			void setControlMethod(std::string method);
+
 			void setMaxVelX(float x);
 			void setMaxVelY(float x);
 			void setMaxVelA(float x);
@@ -79,19 +94,7 @@ namespace kelo
 			float getMaxVelY();
 			float getMaxVelA();
 
-			void calculatePlatformRampedVelocities();
-
-			void calculateWheelTargetVelocity(const size_t &wheel_index,
-												const float &pivot_angle,
-												float &target_ang_vel_l,
-												float &target_ang_vel_r);
-
-			void setPlatformTargetVelocity(const float &vel_x,
-											const float &vel_y,
-											const float &vel_a);
-
-			friend std::ostream& operator << (std::ostream &out,
-												const VelocityPlatformController& controller);
+			friend std::ostream& operator << (std::ostream &out, const VelocityPlatformController& controller);
 
 		private:
 
@@ -115,8 +118,16 @@ namespace kelo
 				float max_dec_a;
 			} platform_limits_;
 
+			enum class ControlMethod {
+				PIVOT_STEER,
+				KINEMATIC_PROJECTION
+			};
+
+			ControlMethod control_method;
+
 			boost::posix_time::ptime time_last_ramping;
 			bool first_ramping_call;
+			float pivot_vel_damping_gain;
 	};
 
 } /* namespace kelo */
