@@ -366,8 +366,7 @@ namespace kelo
 	{
 		if (method == "pivot_steer") {
 			control_method = ControlMethod::PIVOT_STEER;
-		} 
-		else if (method == "kinematic_projection") {
+		} else if (method == "kinematic_projection") {
 			control_method = ControlMethod::KINEMATIC_PROJECTION;
 		} else {
 			std::cout << "Control method is not supported. Using the default controller" << std::endl;

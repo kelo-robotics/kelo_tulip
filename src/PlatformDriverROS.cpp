@@ -74,23 +74,27 @@ PlatformDriverROS::~PlatformDriverROS() {
 
 bool PlatformDriverROS::init(rclcpp::Node::SharedPtr nh, std::string configPrefix) {
 	this->nh = nh;
-	
 	nh->declare_parameter("num_wheels", 0);
 	nh->declare_parameter("active_by_joypad", false);
 	nh->declare_parameter("odometry.velocity_calculation_method", "weighted");
 	nh->declare_parameter("odometry.pose_integration_method", "midpoint");
-	nh->declare_parameter("control_limits.vel.max.x", 1.0);
-	nh->declare_parameter("control_limits.vel.max.y", 1.0);
-	nh->declare_parameter("control_limits.vel.max.a", 1.0);
-	nh->declare_parameter("control_limits.vel.min.x", -1.0);
-	nh->declare_parameter("control_limits.vel.min.y", -1.0);
-	nh->declare_parameter("control_limits.vel.min.a", -1.0);
-	nh->declare_parameter("control_limits.acc.max.x", 0.5);
-	nh->declare_parameter("control_limits.acc.max.y", 0.5); 
-	nh->declare_parameter("control_limits.acc.max.a", 0.5); 
-	nh->declare_parameter("control_limits.dec.max.x", -1.0);
-	nh->declare_parameter("control_limits.dec.max.y", -1.0); 
-	nh->declare_parameter("control_limits.dec.max.a", -1.0); 
+	nh->declare_parameter("control.method", "pivot_steer");
+	nh->declare_parameter("control.limits.vel.max.x", 1.0);
+	nh->declare_parameter("control.limits.vel.max.y", 1.0);
+	nh->declare_parameter("control.limits.vel.max.a", 1.0);
+	nh->declare_parameter("control.limits.vel.min.x", -1.0);
+	nh->declare_parameter("control.limits.vel.min.y", -1.0);
+	nh->declare_parameter("control.limits.vel.min.a", -1.0);
+	nh->declare_parameter("control.limits.acc.max.x", 0.5);
+	nh->declare_parameter("control.limits.acc.max.y", 0.5); 
+	nh->declare_parameter("control.limits.acc.max.a", 0.5); 
+	nh->declare_parameter("control.limits.dec.max.x", -1.0);
+	nh->declare_parameter("control.limits.dec.max.y", -1.0); 
+	nh->declare_parameter("control.limits.dec.max.a", -1.0); 
+	nh->declare_parameter("control.limits.joy.max_vel.x", 1.0);
+	nh->declare_parameter("control.limits.joy.max_vel.y", 1.0);
+	nh->declare_parameter("control.limits.joy.max_vel.a", 1.0);
+	nh->declare_parameter("control.limits.joy.scale", 1.0);
 
 	rclcpp::Parameter num_wheels;
 	if (!nh->get_parameter("num_wheels", num_wheels)) {
@@ -126,9 +130,8 @@ bool PlatformDriverROS::init(rclcpp::Node::SharedPtr nh, std::string configPrefi
 
 	// set driver control parameters
 	rclcpp::Parameter x;
-	if (nh->get_parameter("control.method", x))
-		driver->setControlMethod(x.as_string());
-		
+	if (nh->get_parameter("control.method", method))
+		driver->setControlMethod(method.as_string());
 	if (nh->get_parameter("control.limits.vel.max.x", x))
 		driver->setMaxVelX(fabs(x.as_double()));
 	if (nh->get_parameter("control.limits.vel.max.y", x))
@@ -158,13 +161,13 @@ bool PlatformDriverROS::init(rclcpp::Node::SharedPtr nh, std::string configPrefi
 	joyVyMax = driver->getMaxVelY();
 	joyVaMax = driver->getMaxVelA();
 
-	if (nh->get_parameter("control_limits.joy.max_vel.x", x))
+	if (nh->get_parameter("control.limits.joy.max_vel.x", x))
 		joyVxMax = x.as_double();
-	if (nh->get_parameter("control_limits.joy.max_vel.y", x))
+	if (nh->get_parameter("control.limits.joy.max_vel.y", x))
 		joyVyMax = x.as_double();
-	if (nh->get_parameter("control_limits.joy.max_vel.a", x))
+	if (nh->get_parameter("control.limits.joy.max_vel.a", x))
 		joyVaMax = x.as_double();
-	if (nh->get_parameter("control_limits.joy.scale", x))
+	if (nh->get_parameter("control.limits.joy.scale", x))
 		if (x.as_double() > 0 && x.as_double() <= 1.0)
 			joyScale = x.as_double();
 
@@ -173,8 +176,6 @@ bool PlatformDriverROS::init(rclcpp::Node::SharedPtr nh, std::string configPrefi
 		activeByJoypad = b.as_bool();
 	if (!activeByJoypad)
 		driver->setCanChangeActive();
-
-	driver->initializeEncoders();
 
 	odomPublisher = nh->create_publisher<nav_msgs::msg::Odometry>("/odom", 10);
 	odomInitializedPublisher = nh->create_publisher<std_msgs::msg::Empty>("/odom_initialized", 10);
@@ -190,7 +191,7 @@ bool PlatformDriverROS::init(rclcpp::Node::SharedPtr nh, std::string configPrefi
 	enableSubscriber = nh->create_subscription<std_msgs::msg::Int32MultiArray>("~/wheels_enable", 10, std::bind(&PlatformDriverROS::enableCallback, this, std::placeholders::_1));
 	
 	odom_broadcaster = std::make_unique<tf2_ros::TransformBroadcaster>(nh);
-	
+
 	return true;
 }
 

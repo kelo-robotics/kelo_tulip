@@ -170,6 +170,7 @@ bool PlatformDriver::stepInit() {
 
 	if (ready) {
 		state = DRIVER_STATE_READY;
+		initializeEncoders();
 		std::cout << "PlatformDriver from INIT to READY" << std::endl;
 	}
 
@@ -392,6 +393,7 @@ void PlatformDriver::initializeEncoders() {
 			txpdo1_t* wData = getWheelProcessData(i);
 			prev_encoder[i][0] = wData->encoder_1;
 			prev_encoder[i][1] = wData->encoder_2;
+			prev_encoder[i][2] = wData->encoder_pivot;
 		}
 		encoderInitialized = true;
 		tLastOdom = std::chrono::steady_clock::now();
