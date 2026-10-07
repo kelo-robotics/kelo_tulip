@@ -311,17 +311,9 @@ void PlatformDriverROS::readWheelConfig() {
 			if (wheelModels.count(model.as_string()) > 0) {
 				config.model = wheelModels[model.as_string()];
 			} else {
-				RCLCPP_WARN(nh->get_logger(), "Unknown wheel model: %s", model.value_to_string().c_str());
+				std::cout << "Unknown wheel model: " << model.value_to_string().c_str() << ". Using the default KD105 parameters" << std::endl;
 			}
 		}
-
-		// enable separate values for this wheel
-		rclcpp::Parameter x;
-		if (nh->get_parameter(groupName + ".wheel_distance", x))
-			config.model.wheeldistance = x.as_double();
-		if (nh->get_parameter(groupName + ".diameter", x))
-			config.model.diameter = x.as_double();
-
 		wheelConfigs[i] = config;
 	}
 }
