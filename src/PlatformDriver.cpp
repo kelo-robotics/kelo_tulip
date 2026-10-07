@@ -98,8 +98,8 @@ PlatformDriver::PlatformDriver(const std::vector<WheelConfig>& wheelConfigs, con
 	lastProcessData.resize(nWheels);
 
 	velocityPlatformController.initialise(wheelConfigs);
-	pose_integration_method = "midpoint";
-	vel_calculation_method = "weighted";
+	pose_integration_method = PoseIntegrationMethod::MIDPOINT;
+	velocity_calculation_method = VelocityCalculationMethod::WEIGHTED;
 }
 
 PlatformDriver::~PlatformDriver() {
@@ -375,13 +375,13 @@ void PlatformDriver::updateOdometry() {
 	tLastOdom = now;
 	
 	//calculate robot velocity
-	if (vel_calculation_method == "simple")
+	if (velocity_calculation_method == VelocityCalculationMethod::SIMPLE)
 		calculateRobotVelocitySimple(dt);
 	else
 		calculateRobotVelocityWeighted(dt);
 
 	//calculate robot displacement and current pose
-	if (pose_integration_method == "arc")
+	if (pose_integration_method == PoseIntegrationMethod::ARC)
 		calculateRobotPoseArc(dt);
 	else
 		calculateRobotPoseMidpoint(dt);
@@ -560,7 +560,6 @@ void PlatformDriver::calculateRobotVelocityWeighted(double& dt) {
 
 void PlatformDriver::calculateRobotPoseArc(double dt) {
 	double dx, dy;
-
 	if (fabs(odom_vel[2]) > 0.001) {
 		double vlin = sqrt(odom_vel[0] * odom_vel[0] + odom_vel[1] * odom_vel[1]);
 		double direction = atan2(odom_vel[1], odom_vel[0]);
@@ -679,11 +678,23 @@ void PlatformDriver::setTargetVelocity(double vx, double vy, double va) {
 }
 
 void PlatformDriver::setOdometryPoseIntegrationMethod(std::string method) {
-	pose_integration_method = method;
+	if (method == "midpoint") {
+		pose_integration_method = PoseIntegrationMethod::MIDPOINT;
+	} else if (method == "arc") {
+		pose_integration_method = PoseIntegrationMethod::ARC;
+	} else {
+		std::cout << "Pose integration method is not supported. Using the default pose integration method" << std::endl;
+	}
 }
 
 void PlatformDriver::setOdometryVelocityCalculationMethod(std::string method) {
-	vel_calculation_method = method;
+	if (method == "simple") {
+		velocity_calculation_method = VelocityCalculationMethod::SIMPLE;
+	} else if (method == "weighted") {
+		velocity_calculation_method = VelocityCalculationMethod::WEIGHTED;
+	} else {
+		std::cout << "Velocity calculation method is not supported. Using the default velocity calculation method" << std::endl;
+	}
 }
 
 void PlatformDriver::setControlMethod(std::string method) {

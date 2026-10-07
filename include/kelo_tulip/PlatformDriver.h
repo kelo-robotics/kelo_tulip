@@ -148,6 +148,18 @@ public:
 	void SetState(int wheel, uint16_t state);
 
 protected:
+	enum class VelocityCalculationMethod {
+		SIMPLE,
+		WEIGHTED
+	};
+
+	enum class PoseIntegrationMethod {
+		MIDPOINT,
+		ARC
+	};
+	VelocityCalculationMethod velocity_calculation_method;
+	PoseIntegrationMethod pose_integration_method;
+
 	int checkSmartwheelTimestamp();
 	void updateEncoders();
 	void updateSetpoints();
@@ -197,9 +209,6 @@ protected:
 	std::vector<double> odom_pose;
 	double abs_displacement;
 	std::chrono::steady_clock::time_point tLastOdom;
-	 
-	std::string pose_integration_method;
-	std::string vel_calculation_method;
 
 private:
 	PlatformDriver(const PlatformDriver&);
