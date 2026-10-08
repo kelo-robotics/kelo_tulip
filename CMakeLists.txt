@@ -93,6 +93,7 @@ add_library(tulip_library
 	src/EtherCATMaster.cpp
 	src/EtherCATModule.cpp
 	src/EtherCATModuleROS.cpp
+	src/Odometry.cpp
 	src/PlatformDriver.cpp
 	src/PlatformDriverROS.cpp
 	src/modules/RobileMasterBattery.cpp

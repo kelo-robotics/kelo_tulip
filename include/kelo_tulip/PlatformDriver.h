@@ -58,6 +58,7 @@ extern "C" {
 #include "kelo_tulip/soem/ethercatdc.h"
 #include "kelo_tulip/soem/ethercatprint.h"
 }
+#include "kelo_tulip/Odometry.h"
 #include "kelo_tulip/VelocityPlatformController.h"
 #include "kelo_tulip/Utils.h"
 #include "kelo_tulip/WheelConfig.h"
@@ -107,18 +108,12 @@ public:
 	virtual bool stepActive();
 	virtual bool stepError();
 
-	void updateOdometry();
-	void initializeEncoders();
-	void calculateRobotVelocitySimple(double& dt);
-	void calculateRobotVelocityWeighted(double& dt);
-	void calculateRobotPoseArc(double dt);
-	void calculateRobotPoseMidpoint(double dt);
-	std::vector<double> getOdometryVelocity();
-	std::vector<double> getOdometryPose();
-
 	virtual void setTargetVelocity(double vx, double vy, double va);
+	void updateOdometry();
 	void setOdometryPoseIntegrationMethod(std::string method);
 	void setOdometryVelocityCalculationMethod(std::string method);
+	std::vector<double> getOdometryVelocity();
+	std::vector<double> getOdometryPose();
 	void setControlMethod(std::string method);
 	void setCanChangeActive();
 	void setMaxVelX(double x);
@@ -133,7 +128,6 @@ public:
 	void setMaxDecX(double x);
 	void setMaxDecY(double x);
 	void setMaxDecA(double x);
-
 	float getMaxVelX();
 	float getMaxVelY();
 	float getMaxVelA();
@@ -148,21 +142,7 @@ public:
 	void SetState(int wheel, uint16_t state);
 
 protected:
-	enum class VelocityCalculationMethod {
-		SIMPLE,
-		WEIGHTED
-	};
-
-	enum class PoseIntegrationMethod {
-		MIDPOINT,
-		ARC
-	};
-	VelocityCalculationMethod velocity_calculation_method;
-	PoseIntegrationMethod pose_integration_method;
-
 	int checkSmartwheelTimestamp();
-	void updateEncoders();
-	void updateSetpoints();
 	virtual void doStop();
 	virtual void doControl();
 
@@ -191,28 +171,20 @@ protected:
 	volatile bool ethercatWkcError;
 	volatile bool flagReconnectSlave;
 
-	int firstWheel, nWheels;
+	int nWheels;
 	std::vector<WheelConfig> wheelConfigs;
 	std::vector<WheelData> wheelData;
-
-	double wheelsetpointmin;
 
 	std::vector<bool> wheelEnabled;
 	volatile bool statusError;
 	volatile bool timestampError;
-
-	bool encoderInitialized;
+	double wheelsetpointmin;
 	double encCalibrationTolerance;
-	std::vector<std::vector<double> > prev_encoder;
-	std::vector<uint64_t> prev_ts;
-	std::vector<double> odom_vel;
-	std::vector<double> odom_pose;
-	double abs_displacement;
-	std::chrono::steady_clock::time_point tLastOdom;
 
 private:
 	PlatformDriver(const PlatformDriver&);
 	VelocityPlatformController velocityPlatformController;
+	Odometry odometry;
 };
 
 } //namespace kelo
