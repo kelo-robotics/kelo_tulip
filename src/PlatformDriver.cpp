@@ -436,8 +436,8 @@ void PlatformDriver::updateOdometry() {
 	std::vector<std::vector<double> > encoder, velocity;
 	encoder.resize(nWheels, std::vector<double> (3, 0));
 	velocity.resize(nWheels, std::vector<double> (3, 0));
-	std::vector<uint64_t> ts(3, 0);
-	
+	std::vector<uint64_t> ts(nWheels, 0);
+
 	for (int i = 0; i < nWheels; i++) {
 		volatile txpdo1_t* swData = getWheelProcessData(i);
 		int repcnt = 3;
