@@ -57,7 +57,7 @@ namespace kelo {
 	public:
 		Odometry();
 		virtual ~Odometry();
-		void initialize(const std::vector<WheelConfig>& wheel_configs);
+		void initialize(const std::vector<WheelConfig>& configs);
 		void updateOdometry(std::vector<std::vector<double> > enc_pos, std::vector<std::vector<double> > enc_vel, std::vector<uint64_t> ts);
 		void setOdometryPoseIntegrationMethod(std::string method);
 		void setOdometryVelocityCalculationMethod(std::string method);
@@ -84,8 +84,8 @@ namespace kelo {
 		VelocityCalculationMethod velocity_calculation_method;
 		PoseIntegrationMethod pose_integration_method;
 
-		int nWheels;
-		std::vector<WheelConfig> wheelConfigs;
+		int num_wheels;
+		std::vector<WheelConfig> wheel_configs;
 		std::vector<std::vector<double> > prev_encoder;
 		std::vector<std::vector<double> > curr_encoder;
 		std::vector<std::vector<double> > curr_enc_vel;
@@ -94,8 +94,8 @@ namespace kelo {
 		std::vector<double> odom_vel;
 		std::vector<double> odom_pose;
 		double abs_displacement;
-		bool encoderInitialized;
-		std::chrono::steady_clock::time_point tLastOdom;
+		bool encoder_initialized;
+		std::chrono::steady_clock::time_point t_last_odom;
 	};
 
 } //namespace kelo

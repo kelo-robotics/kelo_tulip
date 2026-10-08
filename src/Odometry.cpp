@@ -50,7 +50,7 @@ Odometry::Odometry()
 {
 	odom_vel.resize(3, 0);
 	odom_pose.resize(3, 0);
-	encoderInitialized = false;
+	encoder_initialized = false;
 	abs_displacement = 0;
 
 	pose_integration_method = PoseIntegrationMethod::MIDPOINT;
@@ -60,22 +60,23 @@ Odometry::Odometry()
 Odometry::~Odometry() {
 }
 
-void Odometry::initialize(const std::vector<WheelConfig>& wheel_configs)
+void Odometry::initialize(const std::vector<WheelConfig>& configs)
 {
-	nWheels = wheelConfigs.size();
-	prev_encoder.resize(nWheels, std::vector<double> (3, 0));
-	curr_encoder.resize(nWheels, std::vector<double> (3, 0));
-	curr_enc_vel.resize(nWheels, std::vector<double> (3, 0));
-	prev_ts.resize(nWheels, 0);
-	curr_ts.resize(nWheels, 0);
+	wheel_configs = configs;
+	num_wheels = configs.size();
+	prev_encoder.resize(num_wheels, std::vector<double> (3, 0));
+	curr_encoder.resize(num_wheels, std::vector<double> (3, 0));
+	curr_enc_vel.resize(num_wheels, std::vector<double> (3, 0));
+	prev_ts.resize(num_wheels, 0);
+	curr_ts.resize(num_wheels, 0);
 }
 
 void Odometry::updateOdometry(std::vector<std::vector<double> > enc_pos, std::vector<std::vector<double> > enc_vel, std::vector<uint64_t> ts) {
-	if (!encoderInitialized) {
+	if (!encoder_initialized) {
 		prev_encoder = enc_pos;
 		prev_ts = ts;
-		encoderInitialized = true;
-		tLastOdom = std::chrono::steady_clock::now();
+		encoder_initialized = true;
+		t_last_odom = std::chrono::steady_clock::now();
 	}
 	curr_encoder = enc_pos;
 	curr_enc_vel = enc_vel;
@@ -85,8 +86,8 @@ void Odometry::updateOdometry(std::vector<std::vector<double> > enc_pos, std::ve
 
 	//calculate time since last odometry calculation
 	std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
-	double dt = std::chrono::duration<double>(now - tLastOdom).count();
-	tLastOdom = now;
+	double dt = std::chrono::duration<double>(now - t_last_odom).count();
+	t_last_odom = now;
 	
 	//calculate robot velocity
 	if (velocity_calculation_method == VelocityCalculationMethod::SIMPLE)
@@ -103,10 +104,10 @@ void Odometry::updateOdometry(std::vector<std::vector<double> > enc_pos, std::ve
 
 void Odometry::calculateAbsoluteDisplacement() {
 	//count accumulative encoder value
-	for (int i = 0; i < nWheels; i++) {
+	for (int i = 0; i < num_wheels; i++) {
 		for (int k = 0; k < 2; k++) {
 			double delta = Utils::clipAngle(curr_encoder[i][k] - prev_encoder[i][k]);
-			abs_displacement += 0.25 * wheelConfigs[i].model.diameter * fabs(delta);
+			abs_displacement += 0.25 * wheel_configs[i].model.diameter * fabs(delta);
 		}
 	}
 }
@@ -115,19 +116,19 @@ void Odometry::calculateRobotVelocitySimple(double& dt) {
 	std::vector<double> vel(3, 0);
 
 	if (dt > 0) {
-		for (int i = 0; i < nWheels; i++) {
-			double r_w = wheelConfigs[i].model.diameter / 2.0;
-			double d_w = wheelConfigs[i].model.wheeldistance;
-			double s_w = wheelConfigs[i].model.casteroffset;
+		for (int i = 0; i < num_wheels; i++) {
+			double r_w = wheel_configs[i].model.diameter / 2.0;
+			double d_w = wheel_configs[i].model.wheeldistance;
+			double s_w = wheel_configs[i].model.casteroffset;
 			double s_d_ratio = s_w / d_w;
 			double wl = (curr_encoder[i][0] - prev_encoder[i][0]) / dt;
 			double wr = -(curr_encoder[i][1] - prev_encoder[i][1]) / dt;
-			double theta = Utils::clipAngle(curr_encoder[i][2] - wheelConfigs[i].a);
-			double dx = wheelConfigs[i].x;
-			double dy = wheelConfigs[i].y;
+			double theta = Utils::clipAngle(curr_encoder[i][2] - wheel_configs[i].a);
+			double dx = wheel_configs[i].x;
+			double dy = wheel_configs[i].y;
 			double dist = sqrt(dx * dx + dy * dy);
 			double wangle = atan2(dy, dx);
-			int sign = wheelConfigs[i].reverseVelocity ? -1 : 1;
+			int sign = wheel_configs[i].reverseVelocity ? -1 : 1;
 			vel[2] += r_w * (2 * (wr - wl) * s_d_ratio * cos(theta - wangle) + sign * (wr + wl) * sin(theta - wangle)) / dist;
 			vel[0] += sign * r_w * ((wl + wr) * cos(theta)) + dy * vel[2]; // + sign * 2 * s_d_ratio * (wl - wr) * sin(theta));
 			vel[1] += sign * r_w * ((wl + wr) * sin(theta)) - dx * vel[2]; // - sign * 2 * s_d_ratio * (wl - wr) * cos(theta));
@@ -136,23 +137,23 @@ void Odometry::calculateRobotVelocitySimple(double& dt) {
 	}
 
 	// averaging the wheel velocity
-	int nHubWheels = 2 * nWheels;
-	if (nWheels > 0) {
-		odom_vel[0] = vel[0] / nHubWheels;
-		odom_vel[1] = vel[1] / nHubWheels;
-		odom_vel[2] = vel[2] / nHubWheels;
+	int num_hub_wheels = 2 * num_wheels;
+	if (num_wheels > 0) {
+		odom_vel[0] = vel[0] / num_hub_wheels;
+		odom_vel[1] = vel[1] / num_hub_wheels;
+		odom_vel[2] = vel[2] / num_hub_wheels;
 	}
 }
 
 void Odometry::calculateRobotVelocityWeighted(double& dt) {
 	std::vector<double> rx, ry;
-	rx.resize(nWheels, 0);
-	ry.resize(nWheels, 0);
+	rx.resize(num_wheels, 0);
+	ry.resize(num_wheels, 0);
 
 	//initialize the variables
 	std::vector<double> vel(3, 0);
 
-	for (int i = 0; i < nWheels; i++) {
+	for (int i = 0; i < num_wheels; i++) {
 		double wl, wr, wp;
 		double delta_ts = (curr_ts[i] - prev_ts[i]) * 0.000000001;
 		if((delta_ts <= 0.0) || (delta_ts > 0.1))
@@ -171,17 +172,17 @@ void Odometry::calculateRobotVelocityWeighted(double& dt) {
 				wp = curr_enc_vel[i][2];
 			dt = delta_ts;
 		}
-		if (wheelConfigs[i].reverseVelocity) {
+		if (wheel_configs[i].reverseVelocity) {
 			wl *= -1.0;
 			wr *= -1.0;
 		}
-		double theta = Utils::clipAngle(curr_encoder[i][2] - wheelConfigs[i].a); // encoder_offset can be obtained from the yaml file or smartWheelDriver class
+		double theta = Utils::clipAngle(curr_encoder[i][2] - wheel_configs[i].a); // encoder_offset can be obtained from the yaml file or smartWheelDriver class
 		double sin_theta = sin(theta);
 		double cos_theta = cos(theta);
 
 		// calculate velocity components in wheel frame
-		double cx = 0.5 * (0.5 * wheelConfigs[i].model.diameter) * (wl + wr);
-		double cy = wp * wheelConfigs[i].model.casteroffset;
+		double cx = 0.5 * (0.5 * wheel_configs[i].model.diameter) * (wl + wr);
+		double cy = wp * wheel_configs[i].model.casteroffset;
 
 		// transform to robot frame at pivot position
 		rx[i] = (cx * cos_theta) - (cy * sin_theta);
@@ -192,25 +193,25 @@ void Odometry::calculateRobotVelocityWeighted(double& dt) {
 	}
 
 	// calcultate cartesian velocity of robot center from average of all wheel units
-	if (nWheels > 1) {
-		vel[0] /= nWheels;
-		vel[1] /= nWheels;
+	if (num_wheels > 1) {
+		vel[0] /= num_wheels;
+		vel[1] /= num_wheels;
 	}
 
 	double d_sum = 0.0;
 	double v_sum = 0.0;
-	for (int i = 0; i < nWheels; i++) {
+	for (int i = 0; i < num_wheels; i++) {
 		// substract cartesian robot velocity from wheel velocity.
 		// use reminder to calculate robot angular velocity.
 		rx[i] -= vel[0];
 		ry[i] -= vel[1];
 
 		// distance from wheel pivot position to robot center
-		double d = sqrt((wheelConfigs[i].x * wheelConfigs[i].x) + (wheelConfigs[i].y * wheelConfigs[i].y));
+		double d = sqrt((wheel_configs[i].x * wheel_configs[i].x) + (wheel_configs[i].y * wheel_configs[i].y));
 		if(d > 0.0)
 		{
-			double cos_gamma = wheelConfigs[i].x / d;
-			double sin_gamma = wheelConfigs[i].y / d;
+			double cos_gamma = wheel_configs[i].x / d;
+			double sin_gamma = wheel_configs[i].y / d;
 			// Angular velocity around robot center equals the normal velocity component,
 			// from wheel pivot position to robot center, divided by distance to robot center.
 			// By not dividing directly by the distance, but doing this later for with sum of distances,
@@ -220,7 +221,7 @@ void Odometry::calculateRobotVelocityWeighted(double& dt) {
 			//      -- + -- + -- + --
 			//      d1   d2   d3   d4                               v1 + v2 + v3 + v4
 			// va = ------------------ (standard solution)     va = ----------------- (weighted solution)
-			//          nWheels                                     d1 + d2 + d3 + d4   
+			//          num_wheels                                     d1 + d2 + d3 + d4   
 			v_sum += (ry[i] * cos_gamma) - (rx[i] * sin_gamma);
 			d_sum += d; 
 		}
