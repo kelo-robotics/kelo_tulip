@@ -55,18 +55,15 @@ namespace kelo
 
     float Utils::clipAngle(float angle)
     {
-        if ( angle < -M_PI )
-        {
-            return angle + (2 * M_PI);
+        const float TWO_PI = 2.0 * M_PI;
+        float a = angle;
+        while (a < -M_PI) {
+            a += TWO_PI;
         }
-        else if ( angle > M_PI )
-        {
-            return angle - (2 * M_PI);
+        while (a > M_PI) {
+            a -= TWO_PI;
         }
-        else
-        {
-            return angle;
-        }
+        return a;
     }
 
     float Utils::getShortestAngle(float angle1, float angle2)

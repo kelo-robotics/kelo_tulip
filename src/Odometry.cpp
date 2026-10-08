@@ -121,8 +121,8 @@ void Odometry::calculateRobotVelocitySimple(double& dt) {
 			double d_w = wheel_configs[i].model.wheeldistance;
 			double s_w = wheel_configs[i].model.casteroffset;
 			double s_d_ratio = s_w / d_w;
-			double wl = (curr_encoder[i][0] - prev_encoder[i][0]) / dt;
-			double wr = -(curr_encoder[i][1] - prev_encoder[i][1]) / dt;
+			double wl = Utils::clipAngle(curr_encoder[i][0] - prev_encoder[i][0]) / dt;
+			double wr = -Utils::clipAngle(curr_encoder[i][1] - prev_encoder[i][1]) / dt;
 			double theta = Utils::clipAngle(curr_encoder[i][2] - wheel_configs[i].a);
 			double dx = wheel_configs[i].x;
 			double dy = wheel_configs[i].y;
