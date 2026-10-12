@@ -130,8 +130,8 @@ void Odometry::calculateRobotVelocitySimple(double& dt) {
 			double wangle = atan2(dy, dx);
 			int sign = wheel_configs[i].reverseVelocity ? -1 : 1;
 			vel[2] += r_w * (2 * (wr - wl) * s_d_ratio * cos(theta - wangle) + sign * (wr + wl) * sin(theta - wangle)) / dist;
-			vel[0] += sign * r_w * ((wl + wr) * cos(theta)) + dy * vel[2]; // + sign * 2 * s_d_ratio * (wl - wr) * sin(theta));
-			vel[1] += sign * r_w * ((wl + wr) * sin(theta)) - dx * vel[2]; // - sign * 2 * s_d_ratio * (wl - wr) * cos(theta));
+			vel[0] += sign * r_w * ((wl + wr) * cos(theta) + dy * vel[2]); // + sign * 2 * s_d_ratio * (wl - wr) * sin(theta));
+			vel[1] += sign * r_w * ((wl + wr) * sin(theta) - dx * vel[2]); // - sign * 2 * s_d_ratio * (wl - wr) * cos(theta));
 		}
 		prev_encoder = curr_encoder;
 	}
@@ -176,7 +176,7 @@ void Odometry::calculateRobotVelocityWeighted(double& dt) {
 			wl *= -1.0;
 			wr *= -1.0;
 		}
-		double theta = Utils::clipAngle(curr_encoder[i][2] - wheel_configs[i].a); // encoder_offset can be obtained from the yaml file or smartWheelDriver class
+		double theta = Utils::clipAngle(curr_encoder[i][2] - wheel_configs[i].a);
 		double sin_theta = sin(theta);
 		double cos_theta = cos(theta);
 
@@ -192,7 +192,7 @@ void Odometry::calculateRobotVelocityWeighted(double& dt) {
 		vel[1] += ry[i];
 	}
 
-	// calcultate cartesian velocity of robot center from average of all wheel units
+	// calculate cartesian velocity of robot center from average of all wheel units
 	if (num_wheels > 1) {
 		vel[0] /= num_wheels;
 		vel[1] /= num_wheels;
