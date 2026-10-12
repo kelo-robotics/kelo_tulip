@@ -257,10 +257,6 @@ namespace kelo
 		/* target velocity of the wheel (dot product with unit pivot vector) */
 		float vel_l = target_vel_vec_l.x * unit_pivot_vector.x + target_vel_vec_l.y * unit_pivot_vector.y;
 		float vel_r = target_vel_vec_r.x * unit_pivot_vector.x + target_vel_vec_r.y * unit_pivot_vector.y;
-		if (wheel_param.reverse_velocity) {
-			vel_l *= -1;
-			vel_r *= -1;
-		}
         
 		float target_vel_l = Utils::clip(vel_l + delta_vel,
 													wheel_param.max_linear_velocity,
@@ -323,11 +319,6 @@ namespace kelo
 		float vel_l = target_vel_proj_at_pivot + (target_vel_normal_at_pivot * (wheel_param.relative_position_l.y / wheel_param.relative_position_l.x));
 		float vel_r = target_vel_proj_at_pivot + (target_vel_normal_at_pivot * (wheel_param.relative_position_r.y / wheel_param.relative_position_r.x));
 
-		if (wheel_param.reverse_velocity)
-		{
-			vel_l *= -1;
-			vel_r *= -1;
-		}
 		float target_vel_l = Utils::clip(vel_l, wheel_param.max_linear_velocity, -wheel_param.max_linear_velocity);
 		float target_vel_r = Utils::clip(vel_r, wheel_param.max_linear_velocity, -wheel_param.max_linear_velocity);
 

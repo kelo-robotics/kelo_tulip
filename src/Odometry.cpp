@@ -128,10 +128,9 @@ void Odometry::calculateRobotVelocitySimple(double& dt) {
 			double dy = wheel_configs[i].y;
 			double dist = sqrt(dx * dx + dy * dy);
 			double wangle = atan2(dy, dx);
-			int sign = wheel_configs[i].reverseVelocity ? -1 : 1;
-			vel[2] += r_w * (2 * (wr - wl) * s_d_ratio * cos(theta - wangle) + sign * (wr + wl) * sin(theta - wangle)) / dist;
-			vel[0] += sign * r_w * ((wl + wr) * cos(theta) + dy * vel[2]); // + sign * 2 * s_d_ratio * (wl - wr) * sin(theta));
-			vel[1] += sign * r_w * ((wl + wr) * sin(theta) - dx * vel[2]); // - sign * 2 * s_d_ratio * (wl - wr) * cos(theta));
+			vel[2] += r_w * ((wl + wr) * sin(theta - wangle) + 2 * (wr - wl) * s_d_ratio * cos(theta - wangle)) / dist;
+			vel[0] += r_w * ((wl + wr) * cos(theta) - 2 * s_d_ratio * (wr - wl) * sin(theta) + dy * vel[2]);
+			vel[1] += r_w * ((wl + wr) * sin(theta) + 2 * s_d_ratio * (wr - wl) * cos(theta) - dx * vel[2]);
 		}
 		prev_encoder = curr_encoder;
 	}
@@ -171,10 +170,6 @@ void Odometry::calculateRobotVelocityWeighted(double& dt) {
 			if (fabs(curr_enc_vel[i][2]) > 10 * M_PI) 
 				wp = curr_enc_vel[i][2];
 			dt = delta_ts;
-		}
-		if (wheel_configs[i].reverseVelocity) {
-			wl *= -1.0;
-			wr *= -1.0;
 		}
 		double theta = Utils::clipAngle(curr_encoder[i][2] - wheel_configs[i].a);
 		double sin_theta = sin(theta);

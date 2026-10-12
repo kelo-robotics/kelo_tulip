@@ -406,9 +406,13 @@ void PlatformDriver::doControl() {
 		float setpoint1, setpoint2;
 
 		/* calculate wheel target velocity */
-		velocityPlatformController.calculateWheelTargetVelocity(i, wheel_data->encoder_pivot,
-                                                                setpoint2, setpoint1);
-		setpoint2 *= -1; // because of inverted frame
+		if (wheelConfigs[i].reverseVelocity) {
+			velocityPlatformController.calculateWheelTargetVelocity(i, wheel_data->encoder_pivot, setpoint2, setpoint1);
+			setpoint1 *= -1;
+		} else {
+			velocityPlatformController.calculateWheelTargetVelocity(i, wheel_data->encoder_pivot, setpoint1, setpoint2);
+			setpoint2 *= -1;
+		}
 
 		/* avoid sending close to zero values */
 		if ( fabs(setpoint1) < wheelsetpointmin )
@@ -445,11 +449,18 @@ void PlatformDriver::updateOdometry() {
 		do
 		{
 			ts[i] = swData->sensor_ts;
-			encoder[i][0] = swData->encoder_1;
-			encoder[i][1] = swData->encoder_2;
+			if (wheelConfigs[i].reverseVelocity) {
+				encoder[i][0] = swData->encoder_2;
+				encoder[i][1] = swData->encoder_1;
+				velocity[i][0] = swData->velocity_2;
+				velocity[i][1] = swData->velocity_1;
+			} else {
+				encoder[i][0] = swData->encoder_1;
+				encoder[i][1] = swData->encoder_2;
+				velocity[i][0] = swData->velocity_1;
+				velocity[i][1] = swData->velocity_2;
+			}
 			encoder[i][2] = swData->encoder_pivot;
-			velocity[i][0] = swData->velocity_1;
-			velocity[i][1] = swData->velocity_2;
 			velocity[i][2] = swData->velocity_pivot;
 		} while ((ts[i] != swData->sensor_ts) && --repcnt);
 	}
