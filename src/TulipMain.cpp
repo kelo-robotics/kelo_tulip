@@ -82,6 +82,7 @@ int main (int argc, char** argv)
 	nh->declare_parameter("start_retry_delay", 0);
 	nh->declare_parameter("robile_master_battery_ethercat_number", 0);
 	nh->declare_parameter("device", "");
+	nh->declare_parameter("ros_loop_rate", 50.0);
 	nh->declare_parameter("enable_ethercat_recovery", false);
 
 	std::vector<kelo::EtherCATModuleROS*> rosModules;
@@ -95,10 +96,10 @@ int main (int argc, char** argv)
 		std::string moduleType = nh->get_parameter(configModulesTag + "." + moduleList[i] + ".type").as_string();
 		std::string configTag = configModulesTag + "." + moduleName + ".";
 		kelo::EtherCATModuleROS* module = createModule(nh, moduleType, moduleName, configTag);
-		
+
 		if (!module)
 			return -1;
-			
+
 		rosModules.push_back(module);
 	}
 
@@ -115,7 +116,7 @@ int main (int argc, char** argv)
 	kelo::EtherCATMaster* master = new kelo::EtherCATMaster(device, etherCATmodules);
 	if (!master) {
 		std::cout << "Failed to create EtherCAT master." << std::endl;
-		return -1;		
+		return -1;
 	}
 
 	// initialize EtherCAT
@@ -129,12 +130,14 @@ int main (int argc, char** argv)
 	}
 	
 	// ROS main loop
-	rclcpp::Rate rate(20.0f); // hz
+	double loop_rate = nh->get_parameter("ros_loop_rate").as_double();
+	rclcpp::Rate rate(loop_rate); // hz
+
 	while (rclcpp::ok()) {
 		if (master->needsReinit() && enableEthercatRecovery)
 			master->reinitializeEthercat();
 		
-		rclcpp::spin_some(nh);		
+		rclcpp::spin_some(nh);
 		
 		for (size_t i = 0; i < rosModules.size(); i++)
 			rosModules[i]->step();
