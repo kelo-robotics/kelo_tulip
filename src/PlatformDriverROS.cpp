@@ -76,6 +76,7 @@ bool PlatformDriverROS::init(rclcpp::Node::SharedPtr nh, std::string configPrefi
 	this->nh = nh;
 	nh->declare_parameter("num_wheels", 0);
 	nh->declare_parameter("active_by_joypad", false);
+	nh->declare_parameter("enable_wheel_recovery", true);
 	nh->declare_parameter("odometry.velocity_calculation_method", "weighted");
 	nh->declare_parameter("odometry.pose_integration_method", "midpoint");
 	nh->declare_parameter("control.method", "pivot_steer");
@@ -171,11 +172,13 @@ bool PlatformDriverROS::init(rclcpp::Node::SharedPtr nh, std::string configPrefi
 		if (x.as_double() > 0 && x.as_double() <= 1.0)
 			joyScale = x.as_double();
 
-	rclcpp::Parameter b;
-	if (nh->get_parameter("active_by_joypad", b))
-		activeByJoypad = b.as_bool();
+	if (nh->get_parameter("active_by_joypad", x))
+		activeByJoypad = x.as_bool();
 	if (!activeByJoypad)
 		driver->setCanChangeActive();
+
+	if (nh->get_parameter("enable_wheel_recovery", x))
+		driver->setWheelRecoveryEnabled(x.as_bool());
 
 	odomPublisher = nh->create_publisher<nav_msgs::msg::Odometry>("/odom", 10);
 	odomInitializedPublisher = nh->create_publisher<std_msgs::msg::Empty>("/odom_initialized", 10);

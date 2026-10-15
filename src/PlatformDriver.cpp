@@ -94,6 +94,7 @@ PlatformDriver::PlatformDriver(const std::vector<WheelConfig>& wheelConfigs, con
 	odometry.initialize(wheelConfigs);
 
 	//recovery behavior
+	wheelRecoveryEnabled = true;
 	wheelState.resize(nWheels, WHEEL_NORMAL_OPERATION);
 	recoveryAttempt.resize(nWheels, 0);
 	lastWheelStateEntry.resize(nWheels);
@@ -403,7 +404,8 @@ void PlatformDriver::doControl() {
 	velocityPlatformController.calculatePlatformRampedVelocities();
 
 	for (int i = 0; i < nWheels; i++) {
-		doWheelRecovery(i);
+		if (wheelRecoveryEnabled)
+			doWheelCheckAndRecovery(i);
 
 		if (wheelEnabled[i])
 			rxdata.command1 = COM1_ENABLE1 | COM1_ENABLE2 | COM1_MODE_VELOCITY;
@@ -451,7 +453,7 @@ void PlatformDriver::doControl() {
 	}
 }
 
-void PlatformDriver::doWheelRecovery(unsigned int wheel) {
+void PlatformDriver::doWheelCheckAndRecovery(unsigned int wheel) {
 	boost::posix_time::ptime now = boost::posix_time::microsec_clock::local_time();
 	double tStateMs = (now - lastWheelStateEntry[wheel]).total_milliseconds();
 	double tLastRecoveryMs = (now - lastRecoveryAttempt[wheel]).total_milliseconds();
@@ -589,6 +591,10 @@ void PlatformDriver::setTargetVelocity(double vx, double vy, double va) {
 
 void PlatformDriver::setControlMethod(std::string method) {
 	velocityPlatformController.setControlMethod(method);
+}
+
+void PlatformDriver::setWheelRecoveryEnabled(bool enable) {
+	wheelRecoveryEnabled = enable;
 }
 
 void PlatformDriver::setMaxVelX(double x) {

@@ -146,6 +146,7 @@ public:
 
 	void resetErrorFlags();
 	void setWheelsEnable(std::vector<int> values);
+	void setWheelRecoveryEnabled(bool enable);
 
 	void SetState(int wheel, uint16_t state);
 
@@ -153,7 +154,7 @@ protected:
 	int checkSmartwheelTimestamp();
 	virtual void doStop();
 	virtual void doControl();
-	void doWheelRecovery(unsigned int wheel);
+	void doWheelCheckAndRecovery(unsigned int wheel);
 
 	bool hasWheelStatusEnabled(unsigned int wheel);
 	bool hasWheelStatusError(unsigned int wheel);
@@ -196,6 +197,7 @@ protected:
 	std::vector<boost::posix_time::ptime> lastWheelStateEntry;
 	std::vector<boost::posix_time::ptime> lastRecoveryAttempt;
 	std::vector<boost::posix_time::ptime> lastNormalStatus;
+	bool wheelRecoveryEnabled;
 	unsigned int maxRecoveryAttempts;
 	double tRecoveryReenable;
 	double tRecoveryDisable;
