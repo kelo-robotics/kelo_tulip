@@ -100,13 +100,14 @@ bool PlatformDriverROS::init(rclcpp::Node::SharedPtr nh, std::string /*configPre
 	rclcpp::Parameter num_wheels;
 	if (!nh->get_parameter("num_wheels", num_wheels)) {
 		RCLCPP_ERROR(nh->get_logger(), "Missing number of wheels in config file");
-		return -1;
+		return false;
 	}
 	nWheels = num_wheels.as_int();
 
-	if (nWheels < 0) {
-		RCLCPP_ERROR(nh->get_logger(), "Invalid number of wheels in config file");
-		return -1;
+	// num_wheels is declared with default 0, so a missing entry ends up here
+	if (nWheels <= 0) {
+		RCLCPP_ERROR(nh->get_logger(), "Missing or invalid number of wheels in config file");
+		return false;
 	}
 
 	wheelConfigs.resize(nWheels);
