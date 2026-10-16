@@ -85,6 +85,10 @@ public:
 	void resetErrorFlags();
 
 protected:
+	//! Opens the network interface for SOEM (ecx_init on `device`). A
+	//! simulation overrides this to attach a simulated segment to the port.
+	virtual bool openNic();
+
 	void ethercatHandler();
 	void ethercatCheck();
 	std::ofstream logfile;

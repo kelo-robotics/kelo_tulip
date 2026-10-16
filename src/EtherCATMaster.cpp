@@ -96,9 +96,13 @@ EtherCATMaster::~EtherCATMaster() {
 EtherCATMaster::EtherCATMaster(const EtherCATMaster&) {
 }
 
+bool EtherCATMaster::openNic() {
+	return ecx_init(&ecx_context, const_cast<char*>(device.c_str())) > 0;
+}
+
 bool EtherCATMaster::initEthercat() {
 	if (!ethercatInitialized) {
-		if (!ecx_init(&ecx_context, const_cast<char*>(device.c_str()))) {
+		if (!openNic()) {
 			std::cout << "Failed to initialize EtherCAT on " << device << " with communication thread " << std::endl;
 			return false;
 		}
