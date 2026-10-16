@@ -78,7 +78,8 @@ void ecx_SoEerror(ecx_contextt *context, uint16 Slave, uint16 idn, uint16 Error)
 int ecx_SoEread(ecx_contextt *context, uint16 slave, uint8 driveNo, uint8 elementflags, uint16 idn, int *psize, void *p, int timeout)
 {
    ec_SoEt *SoEp, *aSoEp;
-   uint16 totalsize, framedatasize;
+   uint32 totalsize;
+   uint16 framedatasize;
    int wkc;
    uint8 *bp;
    uint8 *mp;
@@ -132,7 +133,7 @@ int ecx_SoEread(ecx_contextt *context, uint16 slave, uint8 driveNo, uint8 elemen
                framedatasize = etohs(aSoEp->MbxHeader.length) - sizeof(ec_SoEt)  + sizeof(ec_mbxheadert);
                totalsize += framedatasize;
                /* Does parameter fit in parameter buffer ? */
-               if (totalsize <= *psize)
+               if (totalsize <= (uint32)*psize)
                {
                   /* copy parameter data in parameter buffer */
                   memcpy(bp, mp, framedatasize);
@@ -141,8 +142,8 @@ int ecx_SoEread(ecx_contextt *context, uint16 slave, uint8 driveNo, uint8 elemen
                }
                else
                {
-                  framedatasize -= totalsize - *psize;
-                  totalsize = *psize;
+                  framedatasize -= totalsize - (uint32)*psize;
+                  totalsize = (uint32)*psize;
                   /* copy parameter data in parameter buffer */
                   if (framedatasize > 0) memcpy(bp, mp, framedatasize);
                }
@@ -209,6 +210,12 @@ int ecx_SoEwrite(ecx_contextt *context, uint16 slave, uint8 driveNo, uint8 eleme
    uint8 cnt;
    boolean NotLast;
 
+   /* slave must have a usable mailbox */
+   if ((context->slavelist[slave].mbx_l < EC_MBX_MINSIZE) ||
+       (context->slavelist[slave].mbx_l > EC_MAXMBX))
+   {
+      return 0;
+   }
    ec_clearmbx(&MbxIn);
    /* Empty slave out mailbox if something is in. Timeout set to 0 */
    wkc = ecx_mbxreceive(context, slave, (ec_mbxbuft *)&MbxIn, 0);
@@ -326,7 +333,8 @@ int ecx_readIDNmap(ecx_contextt *context, uint16 slave, int *Osize, int *Isize)
       psize = sizeof(SoEmapping);
       /* read output mapping via SoE */
       wkc = ecx_SoEread(context, slave, driveNr, EC_SOE_VALUE_B, EC_IDN_MDTCONFIG, &psize, &SoEmapping, EC_TIMEOUTRXM);
-      if ((wkc > 0) && (psize >= 4) && ((entries = etohs(SoEmapping.currentlength) / 2) > 0) && (entries <= EC_SOE_MAXMAPPING))
+      if ((wkc > 0) && (psize >= 4) && ((entries = etohs(SoEmapping.currentlength) / 2) > 0) && (entries <= EC_SOE_MAXMAPPING) &&
+          ((int)entries <= ((psize - 4) / 2)))
       {
          /* command word (uint16) is always mapped but not in list */
          *Osize = 16;
@@ -335,7 +343,7 @@ int ecx_readIDNmap(ecx_contextt *context, uint16 slave, int *Osize, int *Isize)
             psize = sizeof(SoEattribute);
             /* read attribute of each IDN in mapping list */
             wkc = ecx_SoEread(context, slave, driveNr, EC_SOE_ATTRIBUTE_B, SoEmapping.idn[itemcount], &psize, &SoEattribute, EC_TIMEOUTRXM);
-            if ((wkc > 0) && (!SoEattribute.list))
+            if ((wkc > 0) && (psize >= (int)sizeof(SoEattribute)) && (!SoEattribute.list))
             {
                /* length : 0 = 8bit, 1 = 16bit .... */
                *Osize += (int)8 << SoEattribute.length;
@@ -345,7 +353,8 @@ int ecx_readIDNmap(ecx_contextt *context, uint16 slave, int *Osize, int *Isize)
       psize = sizeof(SoEmapping);
       /* read input mapping via SoE */
       wkc = ecx_SoEread(context, slave, driveNr, EC_SOE_VALUE_B, EC_IDN_ATCONFIG, &psize, &SoEmapping, EC_TIMEOUTRXM);
-      if ((wkc > 0) && (psize >= 4) && ((entries = etohs(SoEmapping.currentlength) / 2) > 0) && (entries <= EC_SOE_MAXMAPPING))
+      if ((wkc > 0) && (psize >= 4) && ((entries = etohs(SoEmapping.currentlength) / 2) > 0) && (entries <= EC_SOE_MAXMAPPING) &&
+          ((int)entries <= ((psize - 4) / 2)))
       {
          /* status word (uint16) is always mapped but not in list */
          *Isize = 16;
@@ -354,7 +363,7 @@ int ecx_readIDNmap(ecx_contextt *context, uint16 slave, int *Osize, int *Isize)
             psize = sizeof(SoEattribute);
             /* read attribute of each IDN in mapping list */
             wkc = ecx_SoEread(context, slave, driveNr, EC_SOE_ATTRIBUTE_B, SoEmapping.idn[itemcount], &psize, &SoEattribute, EC_TIMEOUTRXM);
-            if ((wkc > 0) && (!SoEattribute.list))
+            if ((wkc > 0) && (psize >= (int)sizeof(SoEattribute)) && (!SoEattribute.list))
             {
                /* length : 0 = 8bit, 1 = 16bit .... */
                *Isize += (int)8 << SoEattribute.length;

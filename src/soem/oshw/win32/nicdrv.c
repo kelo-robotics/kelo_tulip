@@ -414,8 +414,12 @@ int ecx_inframe(ecx_portt *port, int idx, int stacknumber)
             ecp =(ec_comt*)(&(*stack->tempbuf)[ETH_HEADERSIZE]);
             l = etohs(ecp->elength) & 0x0fff;
             idxf = ecp->index;
+            /* drop frame if wkc offset is outside the buffer */
+            if (l > EC_BUFSIZE - 2)
+            {
+            }
             /* found index equals reqested index ? */
-            if (idxf == idx)
+            else if (idxf == idx)
             {
                /* yes, put it in the buffer array (strip ethernet header) */
                memcpy(rxbuf, &(*stack->tempbuf)[ETH_HEADERSIZE], (*stack->txbuflength)[idx] - ETH_HEADERSIZE);

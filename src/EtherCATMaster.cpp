@@ -66,6 +66,8 @@ EtherCATMaster::EtherCATMaster(std::string device, std::vector<EtherCATModule*> 
 	EcatError = FALSE;
 	ethercatWkcError = false;
 
+	// zero all context fields, including the optional EoE/FoE hooks
+	memset(&ecx_context, 0, sizeof(ecx_context));
 	ecx_context.port = &ecx_port;
 	ecx_context.slavelist = &ecx_slave[0];
 	ecx_context.slavecount = &ecx_slavecount;
@@ -112,7 +114,12 @@ bool EtherCATMaster::initEthercat() {
 		return false;
 	}
 
-	ecx_config_map_group(&ecx_context, IOmap, 0);
+	int ioMapSize = ecx_config_map_group(&ecx_context, IOmap, 0);
+	if (ioMapSize <= 0 || ioMapSize > (int) sizeof(IOmap)) {
+		std::cout << "EtherCAT process data mapping failed: size " << ioMapSize
+			<< " bytes, IOmap holds " << sizeof(IOmap) << " bytes." << std::endl;
+		return false;
+	}
 
 	if (ecx_slavecount == 0) {
 		std::cout << "Found no EtherCAT slaves." << std::endl;

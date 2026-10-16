@@ -68,7 +68,7 @@ extern "C"
 /** size of EEPROM bitmap cache */
 #define EC_MAXEEPBITMAP    128
 /** size of EEPROM cache buffer */
-#define EC_MAXEEPBUF       EC_MAXEEPBITMAP << 5
+#define EC_MAXEEPBUF       (EC_MAXEEPBITMAP << 5)
 /** default number of retries if wkc <= 0 */
 #define EC_DEFAULTRETRIES  3
 
@@ -317,6 +317,15 @@ enum
    /** Vendor over EtherCAT mailbox type */
    ECT_MBXT_VOE        = 0x0f
 };
+
+/** Minimum mailbox data length (excluding mailbox header) per mailbox type */
+#define EC_MBX_MIN_ERR     4
+#define EC_MBX_MIN_COE     10
+#define EC_MBX_MIN_SOE     4
+#define EC_MBX_MIN_EOE     4
+#define EC_MBX_MIN_FOE     6
+#define EC_MBX_MIN_VOE     1
+#define EC_MBX_MIN_AOE     1
 
 /** CoE mailbox types */
 enum
