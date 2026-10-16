@@ -192,7 +192,9 @@ protected:
 	volatile bool statusError;
 	volatile bool timestampError;
 	double wheelsetpointmin;
-	double encCalibrationTolerance;
+	double encCalibrationTolerance; // [rad] per hub wheel before an unreferenced wheel is an error
+	std::vector<double> absEncoderTravel1; // [rad] accumulated rotation of hub wheel 1, per wheel
+	std::vector<double> absEncoderTravel2; // [rad] accumulated rotation of hub wheel 2, per wheel
 
 	//recovery behavior
 	std::vector<WheelState> wheelState;

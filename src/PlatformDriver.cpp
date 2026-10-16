@@ -82,7 +82,9 @@ PlatformDriver::PlatformDriver(const std::vector<WheelConfig>& wheelConfigs, con
 	stepCount = 0;
 
 	wheelsetpointmin = 0.01;
-	encCalibrationTolerance = 100.0;
+	encCalibrationTolerance = 20.0; // about 1 m of driving on a KD105
+	absEncoderTravel1.resize(nWheels, 0.0);
+	absEncoderTravel2.resize(nWheels, 0.0);
 
 	current_ts = 0;
 	swErrorCount = 0;
@@ -150,6 +152,14 @@ bool PlatformDriver::step() {
 	lastProcessData = processData;
 	for (int i = 0; i < nWheels; i++)
 		processData[i] = *getWheelProcessData(i);
+
+	// accumulate how far each hub wheel has turned, for the unreferenced wheel check
+	if (stepCount > 1) {
+		for (int i = 0; i < nWheels; i++) {
+			absEncoderTravel1[i] += fabs(Utils::clipAngle(processData[i].encoder_1 - lastProcessData[i].encoder_1));
+			absEncoderTravel2[i] += fabs(Utils::clipAngle(processData[i].encoder_2 - lastProcessData[i].encoder_2));
+		}
+	}
 
 	// TODO check if should take timestamp differently, or from each wheel separately
 	if (nWheels > 0)
@@ -255,8 +265,10 @@ bool PlatformDriver::hasWheelStatusError(unsigned int wheel) {
 	int status2 = processData[wheel].status2;
 
 	//return (status1 != STATUS1a && status1 != STATUS1b && status1 != STATUS1disabled) || (status2 != STATUS2);
+	// an unreferenced wheel (status2 != STATUS2) is only an error once both of its hub wheels have turned enough
 	return (status1 != STATUS1a && status1 != STATUS1b && status1 != STATUS1disabled) ||
-			(status2 != STATUS2 && odometry.getAbsEncDisplacement() > encCalibrationTolerance);
+			(status2 != STATUS2 && absEncoderTravel1[wheel] > encCalibrationTolerance &&
+			 absEncoderTravel2[wheel] > encCalibrationTolerance);
 }
 
 void PlatformDriver::updateStatusError() {
