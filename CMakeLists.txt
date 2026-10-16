@@ -214,9 +214,10 @@ install(DIRECTORY
 #)
 
 ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)
-ament_export_dependencies(rosidl_default_runtime)
+# everything the exported targets link, so find_package(kelo_tulip) works in other packages
+ament_export_dependencies(rosidl_default_runtime rclcpp geometry_msgs nav_msgs sensor_msgs std_msgs
+	tf2 tf2_ros tf2_geometry_msgs Threads)
 ament_export_include_directories(${INCLUDE_DIRS})
-ament_export_dependencies(std_msgs)
 ament_export_libraries(tulip_library tulip_velocity_controller soem)
 
 ament_package()
