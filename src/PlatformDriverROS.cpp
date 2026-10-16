@@ -286,6 +286,11 @@ void PlatformDriverROS::readWheelConfig() {
 		nh->declare_parameter(groupName + ".x", 0.0);
 		nh->declare_parameter(groupName + ".y", 0.0);
 		nh->declare_parameter(groupName + ".a", 0.0);
+		// accepts true/false and the older 1/0 notation
+		rcl_interfaces::msg::ParameterDescriptor reverseDescriptor;
+		reverseDescriptor.description = "true/1: motor 1 drives the right wheel, mounted mirrored (default)";
+		reverseDescriptor.dynamic_typing = true;
+		nh->declare_parameter(groupName + ".reverse_velocity", rclcpp::ParameterValue(true), reverseDescriptor);
 
 		kelo::WheelConfig config;
 		config.enable = true;
@@ -301,9 +306,13 @@ void PlatformDriverROS::readWheelConfig() {
 		config.y = wheely.as_double();
 		config.a = wheela.as_double();
 
-		rclcpp::Parameter reverseVelocity;
-		if (nh->get_parameter(groupName + ".reverse_velocity", reverseVelocity))
+		rclcpp::Parameter reverseVelocity = nh->get_parameter(groupName + ".reverse_velocity");
+		if (reverseVelocity.get_type() == rclcpp::ParameterType::PARAMETER_BOOL)
+			config.reverseVelocity = reverseVelocity.as_bool();
+		else if (reverseVelocity.get_type() == rclcpp::ParameterType::PARAMETER_INTEGER)
 			config.reverseVelocity = (reverseVelocity.as_int() != 0);
+		else
+			RCLCPP_WARN(nh->get_logger(), "%s.reverse_velocity must be a bool or 0/1, using true", groupName.c_str());
 
 		if (!ok)
 			RCLCPP_WARN(nh->get_logger(), "Missing config value for wheel %d", i);
