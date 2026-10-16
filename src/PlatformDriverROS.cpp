@@ -80,6 +80,7 @@ bool PlatformDriverROS::init(rclcpp::Node::SharedPtr nh, std::string /*configPre
 	nh->declare_parameter("odometry.velocity_calculation_method", "weighted");
 	nh->declare_parameter("odometry.pose_integration_method", "midpoint");
 	nh->declare_parameter("control.method", "pivot_steer");
+	nh->declare_parameter("control.cmd_vel_timeout", 0.5);	// [s] stop without new commands, 0: off
 	nh->declare_parameter("control.limits.vel.max.x", 1.0);
 	nh->declare_parameter("control.limits.vel.max.y", 1.0);
 	nh->declare_parameter("control.limits.vel.max.a", 1.0);
@@ -134,6 +135,8 @@ bool PlatformDriverROS::init(rclcpp::Node::SharedPtr nh, std::string /*configPre
 	rclcpp::Parameter x;
 	if (nh->get_parameter("control.method", method))
 		driver->setControlMethod(method.as_string());
+
+	driver->setCommandTimeout(nh->get_parameter("control.cmd_vel_timeout").as_double());
 	if (nh->get_parameter("control.limits.vel.max.x", x))
 		driver->setMaxVelX(fabs(x.as_double()));
 	if (nh->get_parameter("control.limits.vel.max.y", x))

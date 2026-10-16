@@ -151,6 +151,9 @@ public:
 	void resetErrorFlags();
 	void setWheelsEnable(std::vector<int> values);
 	void setWheelRecoveryEnabled(bool enable);
+	//! Stop the platform when no velocity command arrived for `seconds`
+	//! (0 disables the watchdog). Default 0.5 s.
+	void setCommandTimeout(double seconds);
 
 	void SetState(int wheel, uint16_t state);
 
@@ -207,6 +210,13 @@ protected:
 	bool wheelRecoveryEnabled;
 	// set by resetErrorFlags() (ROS thread), handled in step() (EtherCAT thread)
 	std::atomic<bool> wheelResetRequested{false};
+
+	//command watchdog: lastCommand is set by setTargetVelocity() (ROS thread),
+	//checked in doControl() (EtherCAT thread)
+	void checkCommandTimeout();
+	std::atomic<Utils::Clock::rep> lastCommand{0};
+	std::atomic<double> commandTimeout{0.5};	//seconds, 0: off
+	bool commandTimedOut = false;
 	unsigned int maxRecoveryAttempts;
 	double tRecoveryReenable;
 	double tRecoveryDisable;

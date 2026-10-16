@@ -450,6 +450,8 @@ void PlatformDriver::doControl() {
 	rxdata.setpoint2 = 0;
 
 	// update desired velocity of platform, based on target velocity and velocity ramps
+	checkCommandTimeout();
+
 	velocityPlatformController.calculatePlatformRampedVelocities();
 
 	for (int i = 0; i < nWheels; i++) {
@@ -635,7 +637,31 @@ void PlatformDriver::setCanChangeActive() {
 }
 
 void PlatformDriver::setTargetVelocity(double vx, double vy, double va) {
+	lastCommand = Utils::Clock::now().time_since_epoch().count();
 	velocityPlatformController.setPlatformTargetVelocity(vx, vy, va);
+}
+
+void PlatformDriver::setCommandTimeout(double seconds) {
+	commandTimeout = seconds;
+}
+
+// Without fresh velocity commands (cmd_vel or joypad) the platform must not
+// keep driving on the last one, e.g. when the commanding node died or the
+// network dropped. The target goes to zero, so the platform stops along its
+// deceleration ramps. A new command resumes motion.
+void PlatformDriver::checkCommandTimeout() {
+	double timeout = commandTimeout;
+	Utils::Clock::rep last = lastCommand;
+	if (timeout <= 0.0 || last == 0)
+		return;
+
+	Utils::Clock::time_point lastTime{Utils::Clock::duration(last)};
+	bool expired = Utils::elapsedMs(lastTime, Utils::Clock::now()) > timeout * 1000.0;
+	if (expired && !commandTimedOut) {
+		std::cout << "No velocity command for " << timeout << " s, stopping the platform" << std::endl;
+		velocityPlatformController.setPlatformTargetVelocity(0, 0, 0);
+	}
+	commandTimedOut = expired;
 }
 
 void PlatformDriver::setControlMethod(std::string method) {
