@@ -113,35 +113,30 @@ void Odometry::calculateAbsoluteDisplacement() {
 }
 
 void Odometry::calculateRobotVelocitySimple(double& dt) {
-	std::vector<double> vel(3, 0);
-
-	if (dt > 0) {
-		for (int i = 0; i < num_wheels; i++) {
-			double r_w = wheel_configs[i].model.diameter / 2.0;
-			double d_w = wheel_configs[i].model.wheeldistance;
-			double s_w = wheel_configs[i].model.casteroffset;
-			double s_d_ratio = s_w / d_w;
-			double wl = Utils::clipAngle(curr_encoder[i][0] - prev_encoder[i][0]) / dt;
-			double wr = -Utils::clipAngle(curr_encoder[i][1] - prev_encoder[i][1]) / dt;
-			double theta = Utils::clipAngle(curr_encoder[i][2] - wheel_configs[i].a);
-			double dx = wheel_configs[i].x;
-			double dy = wheel_configs[i].y;
-			double dist = sqrt(dx * dx + dy * dy);
-			double wangle = atan2(dy, dx);
-			vel[2] += r_w * ((wl + wr) * sin(theta - wangle) + 2 * (wr - wl) * s_d_ratio * cos(theta - wangle)) / dist;
-			vel[0] += r_w * ((wl + wr) * cos(theta) - 2 * s_d_ratio * (wr - wl) * sin(theta) + dy * vel[2]);
-			vel[1] += r_w * ((wl + wr) * sin(theta) + 2 * s_d_ratio * (wr - wl) * cos(theta) - dx * vel[2]);
-		}
-		prev_encoder = curr_encoder;
+	if (dt <= 0) {
+		odom_vel.assign(3, 0);
+		return;
 	}
 
-	// averaging the wheel velocity
-	int num_hub_wheels = 2 * num_wheels;
-	if (num_wheels > 0) {
-		odom_vel[0] = vel[0] / num_hub_wheels;
-		odom_vel[1] = vel[1] / num_hub_wheels;
-		odom_vel[2] = vel[2] / num_hub_wheels;
+	std::vector<double> vx(num_wheels, 0), vy(num_wheels, 0);
+	for (int i = 0; i < num_wheels; i++) {
+		double r_w = wheel_configs[i].model.diameter / 2.0;
+		double d_w = wheel_configs[i].model.wheeldistance;
+		double s_w = wheel_configs[i].model.casteroffset;
+		double wl = Utils::clipAngle(curr_encoder[i][0] - prev_encoder[i][0]) / dt;
+		double wr = -Utils::clipAngle(curr_encoder[i][1] - prev_encoder[i][1]) / dt;
+		double theta = Utils::clipAngle(curr_encoder[i][2] - wheel_configs[i].a);
+
+		// pivot velocity in wheel frame: rolling speed along the heading, and
+		// caster offset times the rotation of the wheel unit normal to it
+		double cx = 0.5 * r_w * (wl + wr);
+		double cy = r_w * (wr - wl) * s_w / d_w;
+		vx[i] = (cx * cos(theta)) - (cy * sin(theta));
+		vy[i] = (cx * sin(theta)) + (cy * cos(theta));
 	}
+	prev_encoder = curr_encoder;
+
+	odom_vel = calculatePlatformVelocity(vx, vy, false);
 }
 
 void Odometry::calculateRobotVelocityWeighted(double& dt) {
