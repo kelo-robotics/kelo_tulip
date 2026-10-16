@@ -68,6 +68,7 @@ extern "C" {
 #include "kelo_tulip/WheelConfig.h"
 #include <string>
 #include <fstream>
+#include <atomic>
 
 namespace kelo {
 
@@ -162,6 +163,7 @@ protected:
 	bool hasWheelStatusEnabled(unsigned int wheel);
 	bool hasWheelStatusError(unsigned int wheel);
 	virtual void updateStatusError();
+	void resetFailedWheels();
 
 	volatile DriverState state;
 	std::ofstream logfile;
@@ -203,6 +205,8 @@ protected:
 	std::vector<Utils::Clock::time_point> lastRecoveryAttempt;
 	std::vector<Utils::Clock::time_point> lastNormalStatus;
 	bool wheelRecoveryEnabled;
+	// set by resetErrorFlags() (ROS thread), handled in step() (EtherCAT thread)
+	std::atomic<bool> wheelResetRequested{false};
 	unsigned int maxRecoveryAttempts;
 	double tRecoveryReenable;
 	double tRecoveryDisable;

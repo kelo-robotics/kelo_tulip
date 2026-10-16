@@ -164,7 +164,10 @@ bool PlatformDriver::step() {
 	// TODO check if should take timestamp differently, or from each wheel separately
 	if (nWheels > 0)
 		current_ts = processData[0].sensor_ts; // TODO: atleast use firstWheel
-	
+
+	if (wheelResetRequested.exchange(false))
+		resetFailedWheels();
+
 	updateStatusError();
 
 	switch (state) {
@@ -282,7 +285,11 @@ void PlatformDriver::updateStatusError() {
 			}
 		}
 
-		if (!hasWheelStatusEnabled(i) && state != DRIVER_STATE_INIT) {
+		// during recovery the wheel is disabled on purpose
+		bool inRecovery = wheelState[i] == WHEEL_STATUS_RECOVERY_SENDING_DISABLE ||
+				wheelState[i] == WHEEL_STATUS_RECOVERY_SENDING_ENABLE ||
+				wheelState[i] == WHEEL_STATUS_RECOVERY_WAITIING_FOR_NORMAL_OPERATION;
+		if (!hasWheelStatusEnabled(i) && state != DRIVER_STATE_INIT && !inRecovery) {
 			int s1 = processData[i].status1;
 			int s2 = processData[i].status2;		
 			if (!statusError) {
@@ -322,6 +329,28 @@ void PlatformDriver::resetErrorFlags() {
 		wheel_sensor_ts[i] = swData->sensor_ts;
 		wheel_setpoint_ts[i] = swData->setpoint_ts;
 	}
+
+	// failed wheels are re-enabled by the EtherCAT thread, see resetFailedWheels()
+	wheelResetRequested = true;
+}
+
+// A reset is the operator's way to retry a wheel that has used up its recovery
+// attempts. The wheel goes through the enable step of the recovery sequence,
+// so it is only counted as healthy again once it reports enabled. Statuses are
+// cleared here, in the EtherCAT thread, because a wheel that is still disabled
+// in this cycle would otherwise latch the status error again right away.
+void PlatformDriver::resetFailedWheels() {
+	Utils::Clock::time_point now = Utils::Clock::now();
+	for (int i = 0; i < nWheels; i++) {
+		if (wheelState[i] == WHEEL_FAILURE) {
+			std::cout << "Wheel " << i << " failure reset, enabling again" << std::endl;
+			wheelState[i] = WHEEL_STATUS_RECOVERY_SENDING_ENABLE;
+			recoveryAttempt[i] = 0;
+			lastWheelStateEntry[i] = now;
+			lastRecoveryAttempt[i] = now;
+		}
+	}
+	statusError = false;
 }
 
 void PlatformDriver::setWheelsEnable(std::vector<int> values) {
