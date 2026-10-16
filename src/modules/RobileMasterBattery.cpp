@@ -66,7 +66,7 @@ RobileMasterBattery::RobileMasterBattery(int slaveNumber) : EtherCATModule() {
 RobileMasterBattery::~RobileMasterBattery() {
 }
 
-bool RobileMasterBattery::initEtherCAT2(ecx_contextt* ecx_context, int ecx_slavecount)
+bool RobileMasterBattery::initEtherCAT2(ecx_contextt* /*ecx_context*/, int /*ecx_slavecount*/)
 {
 	return true;
 }
@@ -115,7 +115,8 @@ bool RobileMasterBattery::step() {
 	if (flagShutdown)
 		data.Shutdown = 0x80;
 
-	Utils::Clock::time_point now = Utils::Clock::now();
+	// the pump/dock/undock commands below are disabled; when re-enabling them,
+	// also restore: Utils::Clock::time_point now = Utils::Clock::now();
 	if (flagResetError || (autoResetError && input->Error != 0)) {
 		data.Command1 = 0x10;
 		flagResetError = false;
@@ -165,7 +166,7 @@ void RobileMasterBattery::resetError() {
 	flagResetError = true;
 }
 
-void RobileMasterBattery::shutdown(int seconds) {
+void RobileMasterBattery::shutdown(int /*seconds*/) {
 	// ignore seconds for now
 	flagShutdown = true;
 }

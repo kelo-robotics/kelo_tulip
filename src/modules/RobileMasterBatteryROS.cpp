@@ -105,7 +105,7 @@ EtherCATModule* RobileMasterBatteryROS::getEtherCATModule() {
 	return battery;
 }
 
-void RobileMasterBatteryROS::callbackResetError(const std_msgs::msg::Empty::SharedPtr msg) const {
+void RobileMasterBatteryROS::callbackResetError(const std_msgs::msg::Empty::SharedPtr /*msg*/) const {
 	battery->resetError();
 }
 
@@ -113,11 +113,11 @@ void RobileMasterBatteryROS::callbackShutdown(const std_msgs::msg::Int32::Shared
 	battery->shutdown(msg->data);
 }
 
-void RobileMasterBatteryROS::callbackChargerStart(const std_msgs::msg::Int32::SharedPtr msg) const {
+void RobileMasterBatteryROS::callbackChargerStart(const std_msgs::msg::Int32::SharedPtr /*msg*/) const {
 	battery->startCharge();
 }
 
-void RobileMasterBatteryROS::callbackChargerStop(const std_msgs::msg::Int32::SharedPtr msg) const {
+void RobileMasterBatteryROS::callbackChargerStop(const std_msgs::msg::Int32::SharedPtr /*msg*/) const {
 	battery->stopCharge();
 }
 

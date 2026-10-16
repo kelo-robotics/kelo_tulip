@@ -72,7 +72,7 @@ PlatformDriverROS::~PlatformDriverROS() {
 		//delete odom_broadcaster;
 }
 
-bool PlatformDriverROS::init(rclcpp::Node::SharedPtr nh, std::string configPrefix) {
+bool PlatformDriverROS::init(rclcpp::Node::SharedPtr nh, std::string /*configPrefix*/) {
 	this->nh = nh;
 	nh->declare_parameter("num_wheels", 0);
 	nh->declare_parameter("active_by_joypad", false);
@@ -519,7 +519,7 @@ void PlatformDriverROS::cmdVelCallback(const geometry_msgs::msg::Twist::SharedPt
 		driver->setTargetVelocity(msg->linear.x, msg->linear.y, msg->angular.z);
 }
 
-void PlatformDriverROS::resetCallback(const std_msgs::msg::Empty::SharedPtr msg) const {
+void PlatformDriverROS::resetCallback(const std_msgs::msg::Empty::SharedPtr /*msg*/) const {
 	// only error flags are resetted so far
 	RCLCPP_INFO(nh->get_logger(), "Reset error flags.");
 	driver->resetErrorFlags();
