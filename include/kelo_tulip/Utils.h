@@ -47,6 +47,7 @@
 #define UTILS_H
 
 #include <math.h>
+#include <atomic>
 #include <chrono>
 #include <vector>
 #include <string>
@@ -58,11 +59,32 @@ namespace kelo
     {
         public:
             /**
-             * @brief: monotonic clock used for all time measurements. Unlike the
-             * system (wall) clock it does not jump when the system time changes,
-             * e.g. by NTP corrections or daylight saving time.
+             * @brief: monotonic clock for the time measurements of the driver
+             * logic: velocity ramps, odometry, wheel recovery, module timers.
+             * By default it is steady_clock, which unlike the system (wall)
+             * clock does not jump when the system time changes, e.g. by NTP
+             * corrections or daylight saving time.
+             *
+             * A simulation can replace the time source with setSource(), so the
+             * driver logic runs on simulated time; nullptr restores steady_clock.
+             * Not for the EtherCAT cycle timing, which has to stay real time.
              */
-            typedef std::chrono::steady_clock Clock;
+            class Clock
+            {
+                public:
+                    typedef std::chrono::steady_clock::duration duration;
+                    typedef duration::rep rep;
+                    typedef duration::period period;
+                    typedef std::chrono::steady_clock::time_point time_point;
+                    static constexpr bool is_steady = true;
+                    typedef time_point (*Source)();
+
+                    static time_point now();
+                    static void setSource(Source source);
+
+                private:
+                    static std::atomic<Source> source;
+            };
 
             /**
              * @brief: time in milliseconds from `start` to `end`

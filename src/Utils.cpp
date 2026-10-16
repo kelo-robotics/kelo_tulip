@@ -48,6 +48,19 @@
 namespace kelo
 {
 
+    std::atomic<Utils::Clock::Source> Utils::Clock::source{nullptr};
+
+    Utils::Clock::time_point Utils::Clock::now()
+    {
+        Source s = source.load(std::memory_order_acquire);
+        return s ? s() : std::chrono::steady_clock::now();
+    }
+
+    void Utils::Clock::setSource(Source s)
+    {
+        source.store(s, std::memory_order_release);
+    }
+
     double Utils::elapsedMs(const Clock::time_point& start, const Clock::time_point& end)
     {
         return std::chrono::duration<double, std::milli>(end - start).count();

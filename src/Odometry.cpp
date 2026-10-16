@@ -76,7 +76,7 @@ void Odometry::updateOdometry(std::vector<std::vector<double> > enc_pos, std::ve
 		prev_encoder = enc_pos;
 		prev_ts = ts;
 		encoder_initialized = true;
-		t_last_odom = std::chrono::steady_clock::now();
+		t_last_odom = Utils::Clock::now();
 	}
 	curr_encoder = enc_pos;
 	curr_enc_vel = enc_vel;
@@ -85,7 +85,7 @@ void Odometry::updateOdometry(std::vector<std::vector<double> > enc_pos, std::ve
 	calculateAbsoluteDisplacement();
 
 	//calculate time since last odometry calculation
-	std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
+	Utils::Clock::time_point now = Utils::Clock::now();
 	double dt = std::chrono::duration<double>(now - t_last_odom).count();
 	t_last_odom = now;
 	

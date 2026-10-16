@@ -234,7 +234,9 @@ void EtherCATMaster::ethercatHandler() {
 	int step = 0;
 	int wkc2 = 0;
 	long timeToWait = 0;
-	Utils::Clock::time_point startTime = Utils::Clock::now();
+	// the cycle timing is real time, also when the driver logic runs on a
+	// simulated Utils::Clock
+	std::chrono::steady_clock::time_point startTime = std::chrono::steady_clock::now();
 	long pastTimeUs = 0;
 
 	unsigned int ethercatTimeout = 1000;
@@ -244,7 +246,7 @@ void EtherCATMaster::ethercatHandler() {
 	ecx_send_processdata(&ecx_context);
 	
 	while (!stopThread) {
-		pastTimeUs = std::chrono::duration_cast<std::chrono::microseconds>(Utils::Clock::now() - startTime).count();
+		pastTimeUs = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - startTime).count();
 		timeToWait = timeTillNextEthercatUpdate - pastTimeUs;
 
 		if (timeToWait < 0 || timeToWait > (int) timeTillNextEthercatUpdate) {
@@ -258,7 +260,7 @@ void EtherCATMaster::ethercatHandler() {
 			pauseThreadMs = 0;
 		}
 
-		startTime = Utils::Clock::now();
+		startTime = std::chrono::steady_clock::now();
 
 		wkc = ecx_receive_processdata(&ecx_context, ethercatTimeout);
 

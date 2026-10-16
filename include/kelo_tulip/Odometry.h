@@ -99,7 +99,7 @@ namespace kelo {
 		std::vector<double> odom_pose;
 		double abs_displacement;
 		bool encoder_initialized;
-		std::chrono::steady_clock::time_point t_last_odom;
+		Utils::Clock::time_point t_last_odom;
 	};
 
 } //namespace kelo
