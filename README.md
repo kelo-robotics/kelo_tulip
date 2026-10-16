@@ -1,20 +1,33 @@
 # KELO Tulip
 
-This package contains the *KELO Tulip* software. This software takes a velocity vector for the overall platform and converts it to commands for the individual KELO Drives of the platform. It implements an EtherCAT master to communicate with the KELO Drives and provides a simple velocity controller that can be used on real robots as well as for simulation.
+This package contains the *KELO Tulip* software. This software takes a velocity vector for the overall platform and 
+converts it to commands for the individual KELO Drives of the platform. 
+It implements an EtherCAT master to communicate with the KELO Drives and provides a simple velocity controller that can be used on real robots as well as for simulation.
 
 ## KELO Drives and how to build a platform
-The [KELO Drive](https://www.kelo-robotics.com/technologies/#kelo-drives) is the patent pending novel drive concept for mobile robots developed by KELO robotics. These wheels can be attached to any rigid platform in order to transform it into a mobile robot. It can even be used to [robotize a container](https://www.kelo-robotics.com/customized-designs/#robotized-material-container). A few screws are enough.
+The [KELO Drive](https://www.kelo-robotics.com/technologies/#kelo-drives) is the patent pending novel drive concept for mobile robots developed by KELO robotics. 
+These wheels can be attached to any rigid platform in order to transform it into a mobile robot. 
+It can even be used to [robotize a container](https://www.kelo-robotics.com/customized-designs/#robotized-material-container). A few screws are enough.
 
-After mechanically connecting the KELO Drives to your platform, you only need to connect them to power via an XT-60 power connector and to your computer via an EtherCAT cable. For multiple wheels, you should either use a Beckhoff Ethernet Switch or one of the KELO power distribution boards. After the wheels are powered and connected to your computer via EtherCAT, the software in this repository will help you make your robot move. 
+After mechanically connecting the KELO Drives to your platform, you only need to connect them to power via an XT-60 power connector and to your computer via an EtherCAT cable. 
+For multiple wheels, you should either use a Beckhoff Ethernet Switch or one of the KELO power distribution boards. 
+After the wheels are powered and connected to your computer via EtherCAT, the software in this repository will help you make your robot move. 
 
-You can move your mobile platform via a joypad for test purposes or use any software that publishes ROS `geometry_msgs/Twist` messages to the `cmd_vel` topic. See the Interface section below. The software can also be used without ROS. Please contact the developers for that.
+You can move your mobile platform via a joypad for test purposes or use any software that publishes ROS `geometry_msgs/Twist` messages to the `cmd_vel` topic. 
+See the Interface section below. The software can also be used without ROS. Please contact the developers for that.
 
 ## System requirements
 
-This software was tested on Ubuntu 20.04 with ROS Foxy and Ubuntu 22.04 with ROS Humble.
+This software is compatible and tested on the following setup:
+
+* Ubuntu 20.04 + ROS2 Foxy 
+* Ubuntu 22.04 + ROS2 Humble
+* Ubuntu 24.04 + ROS2 Jazzy
+* Ubuntu 26.04 + ROS2 Lyrical
+
 For ROS1 version please read the documentation on the master branch.
 
-For the ROS version it is enough to install the base system (for Humble ros-humble-ros-base).
+For the ROS version it is enough to install the base system (e.g. for Humble ros-humble-ros-base).
 
 
 ## Installation
@@ -45,21 +58,25 @@ ros2 launch kelo_tulip example_joypad.launch.py
 
 ### Parameters
 
-The default launch file in `kelo_tulip/launch/example.launch.py` loads the YAML configuration from `config/example.yaml`. Feel free to change parameters directly in this config file, or to make a copy and adjust the launch file to load the new file.
+The default launch file in `kelo_tulip/launch/example.launch.py` loads the YAML configuration from `config/example.yaml`. 
+Feel free to change parameters directly in this config file, or to make a copy and adjust the launch file to load the new file.
 
 #### Network interface
 
 The following setting defines the network interface used by the driver:
 
 ```
-device: enp2s0
+platform_driver:
+  ros__parameters:
+    device: enp2s0
 ```
 
 This setting must be adjusted to the network interface by which the KELO drives are connected via EtherCAT.
 
 #### Modules
 
-The following setting defines and configures the modules launched by kelo_tulip. The main module of the package is the `platform_driver`, but the package can also be extended for other devices such as grippers, power management unit, etc.
+The following setting defines and configures the modules launched by kelo_tulip. 
+The main module of the package is the `platform_driver`, but the package can also be extended for other devices such as grippers, power management unit, etc.
 Another module included in the package is `robile_master_battery`. This module manages the communication between the main cpu with a robile master battery.
 
 ```
@@ -76,46 +93,82 @@ A new module can be added to kelo_tulip by adding the module name to the list of
 
 #### Wheels
 
-The controller needs to know the number of wheels and their location in the body fixed frame of the platform as well as the offset of their pivot encoder (the encoder value when the wheel is oriented forward). This information should be included in the YAML configuration file in the following manner:
+The controller needs to know the number of wheels and their location in the body fixed frame of the platform as well as the offset of their pivot encoder 
+(the encoder value when the wheel is oriented forward). 
+This information should be included in the YAML configuration file in the following manner:
 
 ```
-num_wheels: 4
+platform_driver:
+  ros__parameters:
+    num_wheels: 4
 
-wheel0:
-  ethercat_number: 6
-  x: 0.175
-  y: 0.1605
-  a: 3.14
+    wheel0:
+      model: KD105
+      ethercat_number: 6
+      x: 0.175
+      y: 0.1605
+      a: 3.14
 
-wheel1:
-  ...
+    wheel1:
+      ...
 ```
 
-Please adjust the list of wheels with the correct number and location of the wheels on your platform. `wheel0` refers to the first wheel, starting counting with zero. The `ethercat_number` is the EtherCAT slave number of that wheel. The possible numbers can be seen from when starting kelo_tulip, it will print out information about all slaves found on the EtherCAT bus.
+Please adjust the list of wheels with the correct number and location of the wheels on your platform.
+Here is a brief explanation of the fields:
 
-The values `x` and `y` are the coordinates of the wheels center according to the fixed frame of the platform in meters. `a` is the offset of pivot encoder in rad. 
+* `wheel0` refers to the first wheel, starting counting with zero. 
+* `model` refers to the type of KELO drive used on the platform. The supported models are KD105, KD108, KD165.
+* `ethercat_number` is the EtherCAT slave number of that wheel. 
+  The possible numbers can be seen from the output when kelo_tulip is launched. It will print out information about all slaves found on the EtherCAT bus.
+* The values `x` and `y` are the coordinates of the wheels center according to the fixed frame of the platform in meters.
+* `a` is the pivot encoder offset in rad. 
 
 #### Controller Limits
 
 The velocity and acceleration limits of the controller can be set by using these parameters:
 
 ```
-vlin_max: 1.2
-va_max: 1.1
-vlin_acc_max: 0.4 
-vlin_dec_max: 1.0
-va_acc_max: 0.5
-va_dec_max: 1.0
+platform_driver:
+  ros__parameters:
+    control:
+      limits:
+        vel:
+          max:
+            x: 1.2
+            y: 1.2
+            a: 1.2
+          min:
+            x: -1.2
+            y: -1.2
+            a: -1.2
+        acc:
+          max:
+            x: 0.5
+            y: 0.5
+            a: 0.5
+        dec:
+          max:
+            x: -1.0
+            y: -1.0
+            a: -1.0
 ```
 
-The explanation of the parameters are as follows: 
-
-- `vlin_max`: maximum linear velocity in m/s
-- `va_max`: maximum angular velocity in rad/s
-- `vlin_acc_max`: maximum linear acceleration in m/s^2
-- `vlin_dec_max`: maximum linear deceleration in m/s^2
-- `va_acc_max`: maximum angular acceleration in rad/s^2
-- `va_dec_max`: minimum angular acceleration in rad/s^2
+| Parameter   | Description                                          | Unit  |
+| ----------- | ---------------------------------------------------- | ----- |
+| `vel.max.x` | Maximum linear velocity in the positive x direction  | m/s   |
+| `vel.max.y` | Maximum linear velocity in the positive y direction  | m/s   |
+| `vel.max.a` | Maximum angular velocity in the positive direction about the z-axis | rad/s |
+| `vel.min.x` | Maximum linear velocity in the negative x direction  | m/s   |
+| `vel.min.y` | Maximum linear velocity in the negative y direction  | m/s   |
+| `vel.min.a` | Maximum angular velocity in the negative direction about the z-axis | rad/s |
+| ----------- | ---------------------------------------------------- | ----- |
+| `acc.max.x` | Maximum linear acceleration along the x-axis         | m/s^2 |
+| `acc.max.y` | Maximum linear acceleration along the y-axis         | m/s^2 |
+| `acc.max.a` | Maximum angular acceleration about the z-axis        | rad/s^2 |
+| ----------- | ---------------------------------------------------- | ----- |
+| `dec.max.x` | Maximum linear deceleration along the x-axis         | m/s^2 |
+| `dec.max.y` | Maximum linear deceleration along the y-axis         | m/s^2 |
+| `dec.max.a` | Maximum angular deceleration about the z-axis        | rad/s^2 |
 
 ### ROS Interfaces
 
