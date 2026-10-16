@@ -392,12 +392,16 @@ void EtherCATMaster::ethercatCheck(void)
                      if (ecx_recover_slave(&ecx_context, slave, EC_TIMEOUTMON))
                      {
                         ecx_slave[slave].islost = FALSE;
+                        // not back in OP yet: check again in the next pass
+                        ec_group[currentgroup].docheckstate = TRUE;
                         printf("MESSAGE : slave %d found and recovered\n",slave);
                      }
                   }
                   else
                   {
                      ecx_slave[slave].islost = FALSE;
+                     // possibly SAFE_OP + ERROR: check again in the next pass
+                     ec_group[currentgroup].docheckstate = TRUE;
                      printf("MESSAGE : slave %d found in state 0x%2.2x\n",slave, ecx_slave[slave].state);
                   }
                }
@@ -407,8 +411,12 @@ void EtherCATMaster::ethercatCheck(void)
                printf("OK : all slaves resumed OPERATIONAL.\n");
             }
 
-            if ((wkc > 0) && (!ec_group[currentgroup].docheckstate)) {
-               reinitializeFlag = true;  
+            // All slaves report OP but the process data still doesn't get
+            // through: only a full re-initialisation helps. After a
+            // successful recovery wkc is back at expectedWKC and nothing
+            // more is needed.
+            if ((wkc > 0) && (wkc < expectedWKC) && (!ec_group[currentgroup].docheckstate)) {
+               reinitializeFlag = true;
             }
         }
         osal_usleep(20000);

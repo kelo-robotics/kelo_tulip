@@ -63,6 +63,7 @@ extern "C" {
 #pragma GCC diagnostic pop
 #include <string>
 #include <fstream>
+#include <atomic>
 #include <thread>
 #include <vector>
 
@@ -126,7 +127,7 @@ protected:
 	volatile bool ethercatWkcError;
 	volatile bool flagReconnectSlave;
 
-	bool reinitializeFlag;
+	std::atomic<bool> reinitializeFlag;	// set by the check thread, read by the main thread
 	int maxReinitializationAttempt;
 	std::vector<EtherCATModule*> modules;
 
