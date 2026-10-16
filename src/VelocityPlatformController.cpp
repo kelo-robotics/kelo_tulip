@@ -117,7 +117,7 @@ namespace kelo
 
 	void VelocityPlatformController::calculatePlatformRampedVelocities()
 	{
-		boost::posix_time::ptime now = boost::posix_time::microsec_clock::local_time();
+		Utils::Clock::time_point now = Utils::Clock::now();
 
 		// if this is called the first time, calculating time delta that way makes no sense
 		if (first_ramping_call) {
@@ -126,7 +126,7 @@ namespace kelo
 			return;
 		}
 
-		float time_delta = (now - time_last_ramping).total_microseconds() / 1000000.0f;
+		float time_delta = Utils::elapsedMs(time_last_ramping, now) / 1000.0f;
 
 		// velocity ramps
 		if (platform_ramped_vel_.x >= 0) {

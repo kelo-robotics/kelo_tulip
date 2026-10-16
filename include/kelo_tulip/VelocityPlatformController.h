@@ -48,7 +48,6 @@
 #include <kelo_tulip/Utils.h>
 #include <kelo_tulip/Structs.h>
 #include <kelo_tulip/WheelConfig.h>
-#include <boost/thread.hpp>
 #include <iostream>
 
 namespace kelo
@@ -125,7 +124,7 @@ namespace kelo
 
 			ControlMethod control_method;
 
-			boost::posix_time::ptime time_last_ramping;
+			Utils::Clock::time_point time_last_ramping;
 			bool first_ramping_call;
 			float pivot_vel_damping_gain;
 	};

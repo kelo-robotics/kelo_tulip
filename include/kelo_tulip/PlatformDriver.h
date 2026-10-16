@@ -62,7 +62,6 @@ extern "C" {
 #include "kelo_tulip/VelocityPlatformController.h"
 #include "kelo_tulip/Utils.h"
 #include "kelo_tulip/WheelConfig.h"
-#include <boost/thread.hpp>
 #include <string>
 #include <fstream>
 
@@ -194,9 +193,9 @@ protected:
 	//recovery behavior
 	std::vector<WheelState> wheelState;
 	std::vector<unsigned int> recoveryAttempt;
-	std::vector<boost::posix_time::ptime> lastWheelStateEntry;
-	std::vector<boost::posix_time::ptime> lastRecoveryAttempt;
-	std::vector<boost::posix_time::ptime> lastNormalStatus;
+	std::vector<Utils::Clock::time_point> lastWheelStateEntry;
+	std::vector<Utils::Clock::time_point> lastRecoveryAttempt;
+	std::vector<Utils::Clock::time_point> lastNormalStatus;
 	bool wheelRecoveryEnabled;
 	unsigned int maxRecoveryAttempts;
 	double tRecoveryReenable;

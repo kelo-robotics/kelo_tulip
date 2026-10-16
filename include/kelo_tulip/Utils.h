@@ -47,6 +47,7 @@
 #define UTILS_H
 
 #include <math.h>
+#include <chrono>
 #include <vector>
 #include <string>
 
@@ -56,6 +57,18 @@ namespace kelo
     class Utils
     {
         public:
+            /**
+             * @brief: monotonic clock used for all time measurements. Unlike the
+             * system (wall) clock it does not jump when the system time changes,
+             * e.g. by NTP corrections or daylight saving time.
+             */
+            typedef std::chrono::steady_clock Clock;
+
+            /**
+             * @brief: time in milliseconds from `start` to `end`
+             */
+            static double elapsedMs(const Clock::time_point& start, const Clock::time_point& end);
+
             /**
              * @brief: clip `value` to be in range of `min_limit` to `max_limit`
              */

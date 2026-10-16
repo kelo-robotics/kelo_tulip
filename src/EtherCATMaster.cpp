@@ -42,6 +42,8 @@
  ******************************************************************************/
 
 #include "kelo_tulip/EtherCATMaster.h"
+#include "kelo_tulip/Utils.h"
+#include <cstring>
 #include <iostream>
 
 namespace kelo {
@@ -51,6 +53,9 @@ EtherCATMaster::EtherCATMaster(std::string device, std::vector<EtherCATModule*> 
 	, modules(modules)
 {
 	ethercatInitialized = false;
+	ethercatThread = nullptr;
+	ethercatCheckThread = nullptr;
+	stopThread = false;
 	threadPhase = 0;
 	pauseThreadMs = 0;
 	flagReconnectSlave = false;
@@ -180,20 +185,14 @@ bool EtherCATMaster::initEthercat() {
 
 
 	wkc = expectedWKC;
- 	ethercatCheckThread = new boost::thread(boost::bind(&EtherCATMaster::ethercatCheck, this));
+	ethercatCheckThread = new std::thread(&EtherCATMaster::ethercatCheck, this);
 
-	boost::thread::attributes attrs;
-	sched_param param;
-	pthread_attr_init(attrs.native_handle());
-	attrs.set_stack_size(4096*32);
-	pthread_attr_getschedparam(attrs.native_handle(), &param);
-	param.sched_priority = 40;
-    pthread_attr_setschedpolicy(attrs.native_handle(), SCHED_FIFO);
-	pthread_attr_setschedparam (attrs.native_handle(), &param);
-
- 	ethercatThread = new boost::thread(attrs, boost::bind(&EtherCATMaster::ethercatHandler, this));
-// 	ethercatThread = new boost::thread(boost::bind(&EtherCATMaster::ethercatHandler, this));
-	sleep(1);
+	// The boost::thread version set SCHED_FIFO priority 40 and a 128 KiB stack in the
+	// thread attributes, but without PTHREAD_EXPLICIT_SCHED, so the scheduling
+	// settings never took effect and the thread always ran with the default policy.
+	// std::thread is started with the same (default) policy, keeping that behavior.
+	ethercatThread = new std::thread(&EtherCATMaster::ethercatHandler, this);
+	std::this_thread::sleep_for(std::chrono::seconds(1));
 	inOP = true;
 
 	return true;
@@ -228,8 +227,8 @@ void EtherCATMaster::ethercatHandler() {
 	int step = 0;
 	int wkc2 = 0;
 	long timeToWait = 0;
-	boost::posix_time::ptime startTime = boost::posix_time::microsec_clock::local_time();
-	boost::posix_time::time_duration pastTime;
+	Utils::Clock::time_point startTime = Utils::Clock::now();
+	long pastTimeUs = 0;
 
 	unsigned int ethercatTimeout = 1000;
 	long int communicationErrors = 0;
@@ -238,21 +237,21 @@ void EtherCATMaster::ethercatHandler() {
 	ecx_send_processdata(&ecx_context);
 	
 	while (!stopThread) {
-		pastTime = boost::posix_time::microsec_clock::local_time() - startTime;
-		timeToWait = timeTillNextEthercatUpdate - pastTime.total_microseconds();
+		pastTimeUs = std::chrono::duration_cast<std::chrono::microseconds>(Utils::Clock::now() - startTime).count();
+		timeToWait = timeTillNextEthercatUpdate - pastTimeUs;
 
 		if (timeToWait < 0 || timeToWait > (int) timeTillNextEthercatUpdate) {
-			//printf("Missed communication period of %d  microseconds it have been %d microseconds \n",timeTillNextEthercatUpdate, (int)pastTime.total_microseconds()+ 100);
+			//printf("Missed communication period of %d  microseconds it have been %d microseconds \n",timeTillNextEthercatUpdate, (int)pastTimeUs + 100);
 		} else {
-			boost::this_thread::sleep(boost::posix_time::microseconds(timeToWait));
+			std::this_thread::sleep_for(std::chrono::microseconds(timeToWait));
 		}
 
 		if (pauseThreadMs > 0) {
-			boost::this_thread::sleep(boost::posix_time::milliseconds(pauseThreadMs));
+			std::this_thread::sleep_for(std::chrono::milliseconds(pauseThreadMs));
 			pauseThreadMs = 0;
 		}
 
-		startTime = boost::posix_time::microsec_clock::local_time();
+		startTime = Utils::Clock::now();
 
 		wkc = ecx_receive_processdata(&ecx_context, ethercatTimeout);
 

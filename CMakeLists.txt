@@ -29,8 +29,7 @@ find_package(tf2_ros REQUIRED)
 find_package(tf2_geometry_msgs REQUIRED)
 find_package(rosidl_default_generators REQUIRED)
 
-#set(Boost_USE_STATIC_LIBS ON)
-find_package(Boost REQUIRED COMPONENTS thread)
+find_package(Threads REQUIRED)
 
 if(WIN32)
 	set(INCLUDE_DIRS
@@ -110,7 +109,7 @@ target_link_libraries(tulip_library
 	tf2::tf2
 	tf2_ros::tf2_ros
 	tf2_geometry_msgs::tf2_geometry_msgs
-	Boost::thread
+	Threads::Threads
 
 	PRIVATE
 	soem
@@ -135,9 +134,8 @@ add_dependencies(platform_driver
 
 target_link_libraries(platform_driver  
 	PRIVATE
-	Boost::thread
 	tulip_library
-	pthread
+	Threads::Threads
 )
 
 # IF(USE_SETCAP)
@@ -218,7 +216,6 @@ install(DIRECTORY
 ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)
 ament_export_dependencies(rosidl_default_runtime)
 ament_export_include_directories(${INCLUDE_DIRS})
-ament_export_dependencies(Boost)
 ament_export_dependencies(std_msgs)
 ament_export_libraries(tulip_library tulip_velocity_controller soem)
 

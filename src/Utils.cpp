@@ -48,6 +48,11 @@
 namespace kelo
 {
 
+    double Utils::elapsedMs(const Clock::time_point& start, const Clock::time_point& end)
+    {
+        return std::chrono::duration<double, std::milli>(end - start).count();
+    }
+
     float Utils::clip(float value, float max_limit, float min_limit)
     {
         return std::max(std::min(value, max_limit), min_limit);

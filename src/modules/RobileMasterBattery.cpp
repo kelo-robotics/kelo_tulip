@@ -115,7 +115,7 @@ bool RobileMasterBattery::step() {
 	if (flagShutdown)
 		data.Shutdown = 0x80;
 
-	boost::posix_time::ptime now = boost::posix_time::microsec_clock::local_time();
+	Utils::Clock::time_point now = Utils::Clock::now();
 	if (flagResetError || (autoResetError && input->Error != 0)) {
 		data.Command1 = 0x10;
 		flagResetError = false;
@@ -124,7 +124,7 @@ bool RobileMasterBattery::step() {
 		data.PwrDeviceId = 0x0C;
 
 /*	} else if ( robileEnablePump ) {
-		double pumpOnDuration = (now - pumpStartTime).total_milliseconds();
+		double pumpOnDuration = Utils::elapsedMs(pumpStartTime, now);
 		if ( pumpOnDuration > 1000.0 * 5 ) { // 30 seconds; 10 for new mechanism; 5s after ball bearing broke
 			robileEnablePump = false;
 			std::cout << std::endl << "Disabling pump" << std::endl << std::endl;
@@ -132,7 +132,7 @@ bool RobileMasterBattery::step() {
 		}
 		data.Command1 = 0x08;
 	}	else if ( robileEnableDock ) {
-		double dockDuration = (now - dockStartTime).total_milliseconds();
+		double dockDuration = Utils::elapsedMs(dockStartTime, now);
 		if ( dockDuration > 1000.0 * 0.5 ) { // 0.5 seconds
 			robileEnableDock = false;
 			std::cout << std::endl << "Disabling dock" << std::endl << std::endl;
@@ -140,7 +140,7 @@ bool RobileMasterBattery::step() {
 		}
 		data.Command1 = 0x10;
 	} else if ( robileEnableUndock ) {
-		double undockDuration = (now - undockStartTime).total_milliseconds();
+		double undockDuration = Utils::elapsedMs(undockStartTime, now);
 		if ( undockDuration > 1000.0 * 0.5 ) { // 0.5 seconds
 			robileEnableUndock = false;
 			std::cout << std::endl << "Disabling undock" << std::endl << std::endl;
@@ -174,7 +174,7 @@ void RobileMasterBattery::pump(bool enablePump) {
 	std::cout << "inside SmartWheelDriver::robileMasterBatteryPump " << enablePump << std::endl;
 	robileEnablePump = enablePump;
 	if (enablePump) {
-		pumpStartTime = boost::posix_time::microsec_clock::local_time();
+		pumpStartTime = Utils::Clock::now();
 		std::cout << std::endl << "Enabling pump" << std::endl << std::endl;
 	}
 }
@@ -183,7 +183,7 @@ void RobileMasterBattery::dock(bool dock) {
 	std::cout << "inside SmartWheelDriver::robileMasterBatteryDock " << dock << std::endl;
 	robileEnableDock = dock;
 	if ( dock ) {
-		dockStartTime = boost::posix_time::microsec_clock::local_time();
+		dockStartTime = Utils::Clock::now();
 		std::cout << std::endl << "Enabling dock" << std::endl << std::endl;
 	}
 }
@@ -192,7 +192,7 @@ void RobileMasterBattery::undock(bool undock) {
 	std::cout << "inside SmartWheelDriver::robileMasterBatteryUndock " << undock << std::endl;
 	robileEnableUndock = undock;
 	if ( undock ) {
-		undockStartTime = boost::posix_time::microsec_clock::local_time();
+		undockStartTime = Utils::Clock::now();
 		std::cout << std::endl << "Enabling undock" << std::endl << std::endl;
 	}
 }

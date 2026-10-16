@@ -454,10 +454,10 @@ void PlatformDriver::doControl() {
 }
 
 void PlatformDriver::doWheelCheckAndRecovery(unsigned int wheel) {
-	boost::posix_time::ptime now = boost::posix_time::microsec_clock::local_time();
-	double tStateMs = (now - lastWheelStateEntry[wheel]).total_milliseconds();
-	double tLastRecoveryMs = (now - lastRecoveryAttempt[wheel]).total_milliseconds();
-	double tErrorDetectionMs = (now - lastNormalStatus[wheel]).total_milliseconds();
+	Utils::Clock::time_point now = Utils::Clock::now();
+	double tStateMs = Utils::elapsedMs(lastWheelStateEntry[wheel], now);
+	double tLastRecoveryMs = Utils::elapsedMs(lastRecoveryAttempt[wheel], now);
+	double tErrorDetectionMs = Utils::elapsedMs(lastNormalStatus[wheel], now);
 
 	switch (wheelState[wheel]) {
 		case WHEEL_NORMAL_OPERATION:

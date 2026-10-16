@@ -47,9 +47,11 @@
 
 #include "kelo_tulip/Utils.h"
 #include "kelo_tulip/WheelConfig.h"
+#include <chrono>
+#include <cstdint>
 #include <string>
 #include <fstream>
-#include <boost/thread.hpp>
+#include <vector>
 
 namespace kelo {
 	

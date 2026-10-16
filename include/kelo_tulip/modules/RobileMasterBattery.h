@@ -46,7 +46,7 @@
 #define MODULES_ROBILEMASTERBATTERY_H
 
 #include "kelo_tulip/EtherCATModule.h"
-#include <boost/thread.hpp>
+#include "kelo_tulip/Utils.h"
 
 namespace kelo {
 
@@ -85,9 +85,9 @@ private:
 
 	bool autoResetError;
 
-	boost::posix_time::ptime pumpStartTime;
-	boost::posix_time::ptime dockStartTime;
-	boost::posix_time::ptime undockStartTime;
+	Utils::Clock::time_point pumpStartTime;
+	Utils::Clock::time_point dockStartTime;
+	Utils::Clock::time_point undockStartTime;
 		
 	float voltage;
 };

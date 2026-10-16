@@ -57,9 +57,10 @@ extern "C" {
 #include "kelo_tulip/soem/ethercatdc.h"
 #include "kelo_tulip/soem/ethercatprint.h"
 }
-#include <boost/thread.hpp>
 #include <string>
 #include <fstream>
+#include <thread>
+#include <vector>
 
 namespace kelo {
 
@@ -109,8 +110,8 @@ protected:
 	char IOmap[16384];
 	std::string device;
 	bool ethercatInitialized;
-	boost::thread* ethercatThread;
-	boost::thread* ethercatCheckThread;
+	std::thread* ethercatThread;
+	std::thread* ethercatCheckThread;
 	volatile bool stopThread;
 	volatile int threadPhase;
 	volatile int pauseThreadMs;
