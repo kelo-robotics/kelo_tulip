@@ -133,11 +133,14 @@ int main (int argc, char** argv)
 	double loop_rate = nh->get_parameter("ros_loop_rate").as_double();
 	rclcpp::Rate rate(loop_rate); // hz
 
+	rclcpp::executors::SingleThreadedExecutor executor;
+	executor.add_node(nh);
+
 	while (rclcpp::ok()) {
 		if (master->needsReinit() && enableEthercatRecovery)
 			master->reinitializeEthercat();
-		
-		rclcpp::spin_some(nh);
+
+		executor.spin_some();
 		
 		for (size_t i = 0; i < rosModules.size(); i++)
 			rosModules[i]->step();

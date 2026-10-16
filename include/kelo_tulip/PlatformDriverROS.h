@@ -49,7 +49,11 @@
 #include "kelo_tulip/EtherCATModuleROS.h"
 #include "kelo_tulip/PlatformDriver.h"
 #include "kelo_tulip/msg/kelo_drives_input.hpp"
-#include "tf2_ros/transform_broadcaster.h"
+#if __has_include("tf2_ros/transform_broadcaster.hpp")
+    #include "tf2_ros/transform_broadcaster.hpp"
+#else
+    #include "tf2_ros/transform_broadcaster.h"
+#endif
 #if __has_include("tf2/LinearMath/Quaternion.hpp")
     #include "tf2/LinearMath/Quaternion.hpp"
 #else

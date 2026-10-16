@@ -193,7 +193,7 @@ bool PlatformDriverROS::init(rclcpp::Node::SharedPtr nh, std::string /*configPre
 	resetSubscriber = nh->create_subscription<std_msgs::msg::Empty>("~/reset", 1, std::bind(&PlatformDriverROS::resetCallback, this, std::placeholders::_1));
 	enableSubscriber = nh->create_subscription<std_msgs::msg::Int32MultiArray>("~/wheels_enable", 10, std::bind(&PlatformDriverROS::enableCallback, this, std::placeholders::_1));
 	
-	odom_broadcaster = std::make_unique<tf2_ros::TransformBroadcaster>(nh);
+	odom_broadcaster = std::make_unique<tf2_ros::TransformBroadcaster>(*nh);
 
 	return true;
 }
