@@ -103,9 +103,13 @@ PlatformDriver::PlatformDriver(const std::vector<WheelConfig>& wheelConfigs, con
 	wheelRecoveryEnabled = true;
 	wheelState.resize(nWheels, WHEEL_NORMAL_OPERATION);
 	recoveryAttempt.resize(nWheels, 0);
-	lastWheelStateEntry.resize(nWheels);
-	lastRecoveryAttempt.resize(nWheels);
-	lastNormalStatus.resize(nWheels);
+	// start the timers now, not at the clock epoch: otherwise the attempt
+	// counter is reset right at the first recovery, and a wheel that is already
+	// in error when the driver becomes active skips the tLatchErrorStatus debounce
+	Utils::Clock::time_point now = Utils::Clock::now();
+	lastWheelStateEntry.resize(nWheels, now);
+	lastRecoveryAttempt.resize(nWheels, now);
+	lastNormalStatus.resize(nWheels, now);
 	maxRecoveryAttempts = 10;
 	tRecoveryDisable = 10.0; //milliseconds
 	tRecoveryReenable = 1.0; //milliseconds
