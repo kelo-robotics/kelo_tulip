@@ -44,6 +44,9 @@
 #include "kelo_tulip/PlatformDriver.h"
 #include <iostream>
 
+// SOEM headers use anonymous structs (valid C11, a compiler extension in C++)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wpedantic"
 extern "C" {
 #include "kelo_tulip/soem/ethercat.h"
 #include "kelo_tulip/soem/ethercattype.h"
@@ -55,6 +58,7 @@ extern "C" {
 #include "kelo_tulip/soem/ethercatdc.h"
 #include "kelo_tulip/soem/ethercatprint.h"
 }
+#pragma GCC diagnostic pop
 
 namespace kelo {
 

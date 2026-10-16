@@ -44,12 +44,16 @@
 #ifndef ETHERCATMODULE_H
 #define ETHERCATMODULE_H
 
+// SOEM headers use anonymous structs (valid C11, a compiler extension in C++)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wpedantic"
 extern "C" {
 #include "kelo_tulip/soem/ethercattype.h"
 #include "nicdrv.h"
 #include "kelo_tulip/soem/ethercatbase.h"
 #include "kelo_tulip/soem/ethercatmain.h"
 }
+#pragma GCC diagnostic pop
 
 namespace kelo {
 
