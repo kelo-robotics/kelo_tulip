@@ -258,11 +258,11 @@ namespace kelo
 		float vel_l = target_vel_vec_l.x * unit_pivot_vector.x + target_vel_vec_l.y * unit_pivot_vector.y;
 		float vel_r = target_vel_vec_r.x * unit_pivot_vector.x + target_vel_vec_r.y * unit_pivot_vector.y;
         
-		float target_vel_l = Utils::clip(vel_l + delta_vel,
+		float target_vel_l = Utils::clip(vel_l - delta_vel,
 													wheel_param.max_linear_velocity,
 													-wheel_param.max_linear_velocity);
         
-		float target_vel_r = Utils::clip(vel_r - delta_vel,
+		float target_vel_r = Utils::clip(vel_r + delta_vel,
 													wheel_param.max_linear_velocity,
 													-wheel_param.max_linear_velocity);
 
