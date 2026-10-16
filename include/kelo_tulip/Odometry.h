@@ -71,6 +71,8 @@ namespace kelo {
 		void calculateAbsoluteDisplacement();
 		void calculateRobotVelocitySimple(double& dt);
 		void calculateRobotVelocityWeighted(double& dt);
+		// platform velocity from the velocities at the pivot positions
+		std::vector<double> calculatePlatformVelocity(const std::vector<double>& vx, const std::vector<double>& vy, bool weighted) const;
 		void calculateRobotPoseArc(double dt);
 		void calculateRobotPoseMidpoint(double dt);
 

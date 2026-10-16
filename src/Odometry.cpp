@@ -149,9 +149,6 @@ void Odometry::calculateRobotVelocityWeighted(double& dt) {
 	rx.resize(num_wheels, 0);
 	ry.resize(num_wheels, 0);
 
-	//initialize the variables
-	std::vector<double> vel(3, 0);
-
 	for (int i = 0; i < num_wheels; i++) {
 		double wl, wr, wp;
 		double delta_ts = (curr_ts[i] - prev_ts[i]) * 0.000000001;
@@ -182,51 +179,77 @@ void Odometry::calculateRobotVelocityWeighted(double& dt) {
 		// transform to robot frame at pivot position
 		rx[i] = (cx * cos_theta) - (cy * sin_theta);
 		ry[i] = (cx * sin_theta) + (cy * cos_theta);
-		// sum cartesian velocities
-		vel[0] += rx[i];
-		vel[1] += ry[i];
 	}
 
-	// calculate cartesian velocity of robot center from average of all wheel units
-	if (num_wheels > 1) {
-		vel[0] /= num_wheels;
-		vel[1] /= num_wheels;
+	odom_vel = calculatePlatformVelocity(rx, ry, true);
+	prev_encoder = curr_encoder;
+	prev_ts = curr_ts;
+}
+
+std::vector<double> Odometry::calculatePlatformVelocity(const std::vector<double>& vx, const std::vector<double>& vy, bool weighted) const {
+	std::vector<double> vel(3, 0);
+	if (num_wheels == 0)
+		return vel;
+
+	// The mean of the pivot velocities is the velocity of the centroid of the
+	// pivot positions, which is only the robot center for a symmetric layout.
+	double x_c = 0.0, y_c = 0.0, vx_c = 0.0, vy_c = 0.0;
+	for (int i = 0; i < num_wheels; i++) {
+		x_c += wheel_configs[i].x;
+		y_c += wheel_configs[i].y;
+		vx_c += vx[i];
+		vy_c += vy[i];
 	}
+	x_c /= num_wheels;
+	y_c /= num_wheels;
+	vx_c /= num_wheels;
+	vy_c /= num_wheels;
 
 	double d_sum = 0.0;
 	double v_sum = 0.0;
+	double w_sum = 0.0;
+	int w_count = 0;
 	for (int i = 0; i < num_wheels; i++) {
-		// substract cartesian robot velocity from wheel velocity.
+		// substract centroid velocity from wheel velocity.
 		// use reminder to calculate robot angular velocity.
-		rx[i] -= vel[0];
-		ry[i] -= vel[1];
+		double rx = vx[i] - vx_c;
+		double ry = vy[i] - vy_c;
 
-		// distance from wheel pivot position to robot center
-		double d = sqrt((wheel_configs[i].x * wheel_configs[i].x) + (wheel_configs[i].y * wheel_configs[i].y));
+		// distance from wheel pivot position to the centroid
+		double px = wheel_configs[i].x - x_c;
+		double py = wheel_configs[i].y - y_c;
+		double d = sqrt((px * px) + (py * py));
 		if(d > 0.0)
 		{
-			double cos_gamma = wheel_configs[i].x / d;
-			double sin_gamma = wheel_configs[i].y / d;
-			// Angular velocity around robot center equals the normal velocity component,
-			// from wheel pivot position to robot center, divided by distance to robot center.
+			double cos_gamma = px / d;
+			double sin_gamma = py / d;
+			// Angular velocity equals the normal velocity component, from wheel pivot
+			// position to the centroid, divided by distance to the centroid.
 			// By not dividing directly by the distance, but doing this later for with sum of distances,
-			// the sensitivity for wheel positions close to the robot center are compensated. 
+			// the sensitivity for wheel positions close to the centroid are compensated.
 			//
 			//      v1   v2   v3   v4
 			//      -- + -- + -- + --
 			//      d1   d2   d3   d4                               v1 + v2 + v3 + v4
 			// va = ------------------ (standard solution)     va = ----------------- (weighted solution)
-			//          num_wheels                                     d1 + d2 + d3 + d4   
-			v_sum += (ry[i] * cos_gamma) - (rx[i] * sin_gamma);
-			d_sum += d; 
+			//          num_wheels                                     d1 + d2 + d3 + d4
+			double v = (ry * cos_gamma) - (rx * sin_gamma);
+			v_sum += v;
+			d_sum += d;
+			w_sum += v / d;
+			w_count++;
 		}
 	}
-	// calculate angular velocity of robot center from average of all wheel units
-	if(d_sum > 0.0) vel[2] = v_sum / d_sum;
-	
-	odom_vel = vel;
-	prev_encoder = curr_encoder;
-	prev_ts = curr_ts;
+	if (weighted) {
+		if (d_sum > 0.0) vel[2] = v_sum / d_sum;
+	} else {
+		if (w_count > 0) vel[2] = w_sum / w_count;
+	}
+
+	// move the velocity from the centroid to the robot center: v = v_c - va x c
+	vel[0] = vx_c + vel[2] * y_c;
+	vel[1] = vy_c - vel[2] * x_c;
+	return vel;
 }
 
 void Odometry::calculateRobotPoseArc(double dt) {
