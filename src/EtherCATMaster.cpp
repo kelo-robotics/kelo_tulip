@@ -91,6 +91,25 @@ EtherCATMaster::EtherCATMaster(std::string device, std::vector<EtherCATModule*> 
 }
 
 EtherCATMaster::~EtherCATMaster() {
+	// the threads use this object; they must not outlive it
+	stopThreads();
+	if (ethercatInitialized)
+		closeEthercat();
+}
+
+void EtherCATMaster::stopThreads() {
+	stopThread = true;
+	if (ethercatThread && ethercatThread->joinable()) {
+		ethercatThread->join();
+		delete ethercatThread;
+		ethercatThread = nullptr;
+	}
+
+	if (ethercatCheckThread && ethercatCheckThread->joinable()) {
+		ethercatCheckThread->join();
+		delete ethercatCheckThread;
+		ethercatCheckThread = nullptr;
+	}
 }
 
 EtherCATMaster::EtherCATMaster(const EtherCATMaster&) {
@@ -426,18 +445,7 @@ void EtherCATMaster::ethercatCheck(void)
 
 bool EtherCATMaster::reinitializeEthercat() {
 	std::cout << "Start Ethercat Reinitialization" << std::endl;
-	stopThread = true;
-	if (ethercatThread && ethercatThread->joinable()) {
-		ethercatThread->join();
-		delete ethercatThread;
-		ethercatThread = nullptr;
-	}
-
-	if (ethercatCheckThread && ethercatCheckThread->joinable()) {
-		ethercatCheckThread->join();
-		delete ethercatCheckThread;
-		ethercatCheckThread = nullptr;
-	}
+	stopThreads();
 
 	// Close current EtherCAT connection
 	closeEthercat();

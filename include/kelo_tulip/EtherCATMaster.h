@@ -90,6 +90,9 @@ protected:
 	//! simulation overrides this to attach a simulated segment to the port.
 	virtual bool openNic();
 
+	//! Stops and joins the EtherCAT and check threads.
+	void stopThreads();
+
 	void ethercatHandler();
 	void ethercatCheck();
 	std::ofstream logfile;
