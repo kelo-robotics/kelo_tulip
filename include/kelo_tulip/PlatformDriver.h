@@ -124,6 +124,8 @@ public:
 	void setOdometryPoseIntegrationMethod(std::string method);
 	void setOdometryVelocityCalculationMethod(std::string method);
 	std::vector<double> getOdometryVelocity();
+	//! Averaging time of the odometry velocity [s], the publish period.
+	void setOdometryVelocityFilterTime(double seconds);
 	std::vector<double> getOdometryPose();
 	void setControlMethod(std::string method);
 	void setCanChangeActive();

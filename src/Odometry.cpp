@@ -49,6 +49,7 @@ namespace kelo {
 Odometry::Odometry()
 {
 	odom_vel.resize(3, 0);
+	odom_vel_filtered.resize(3, 0);
 	odom_pose.resize(3, 0);
 	encoder_initialized = false;
 	abs_displacement = 0;
@@ -101,6 +102,49 @@ void Odometry::updateOdometry(std::vector<std::vector<double> > enc_pos, std::ve
 	else
 		calculateRobotPoseMidpoint(dt);
 
+	filterVelocity(dt);
+}
+
+// The published velocity is the mean over the last velocity_window seconds
+// (the publish period): a moving average has zeros at the publish rate and
+// its multiples, so the per-cycle noise doesn't alias into the published
+// samples, and it is the platform's mean velocity between two of them.
+// Running sums over a ring buffer of (velocity * dt, dt).
+void Odometry::filterVelocity(double dt) {
+	if (dt <= 0.0)
+		return;
+	if (velocity_window <= 0.0) {
+		odom_vel_filtered = odom_vel;
+		return;
+	}
+	if (window_samples.empty())
+		window_samples.assign(window_capacity, {0.0, 0.0, 0.0, 0.0});
+	if (window_count == window_capacity) {   // full: drop the oldest regardless
+		const std::array<double, 4>& old = window_samples[window_head];
+		for (int k = 0; k < 4; k++)
+			window_sum[k] -= old[k];
+		window_head = (window_head + 1) % window_capacity;
+		window_count--;
+	}
+	std::array<double, 4> sample = {odom_vel[0] * dt, odom_vel[1] * dt, odom_vel[2] * dt, dt};
+	window_samples[(window_head + window_count) % window_capacity] = sample;
+	window_count++;
+	for (int k = 0; k < 4; k++)
+		window_sum[k] += sample[k];
+	// drop the oldest samples while the rest still covers the window
+	while (window_count > 1 && window_sum[3] - window_samples[window_head][3] >= velocity_window) {
+		const std::array<double, 4>& old = window_samples[window_head];
+		for (int k = 0; k < 4; k++)
+			window_sum[k] -= old[k];
+		window_head = (window_head + 1) % window_capacity;
+		window_count--;
+	}
+	for (int k = 0; k < 3; k++)
+		odom_vel_filtered[k] = window_sum[k] / window_sum[3];
+}
+
+void Odometry::setVelocityFilterTime(double seconds) {
+	velocity_window = seconds;
 }
 
 void Odometry::calculateAbsoluteDisplacement() {
@@ -320,7 +364,7 @@ void Odometry::setOdometryVelocityCalculationMethod(std::string method) {
 }
 
 std::vector<double> Odometry::getOdometryVelocity() {
-	return odom_vel;
+	return odom_vel_filtered;
 }
 
 std::vector<double> Odometry::getOdometryPose() {

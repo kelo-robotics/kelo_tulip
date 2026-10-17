@@ -132,6 +132,11 @@ bool PlatformDriverROS::init(rclcpp::Node::SharedPtr nh, std::string /*configPre
 		driver->setOdometryVelocityCalculationMethod(method.as_string());
 	if (nh->get_parameter("odometry.pose_integration_method", method))
 		driver->setOdometryPoseIntegrationMethod(method.as_string());
+	// odometry runs every EtherCAT cycle; the published velocity is averaged
+	// over one publish period (the ROS loop), against noise and aliasing
+	rclcpp::Parameter loopRate;
+	if (nh->get_parameter("ros_loop_rate", loopRate) && loopRate.as_double() > 0.0)
+		driver->setOdometryVelocityFilterTime(1.0 / loopRate.as_double());
 
 	// set driver control parameters
 	rclcpp::Parameter x;

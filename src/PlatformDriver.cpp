@@ -665,6 +665,10 @@ void PlatformDriver::setOdometryVelocityCalculationMethod(std::string method) {
 	odometry.setOdometryVelocityCalculationMethod(method);
 }
 
+void PlatformDriver::setOdometryVelocityFilterTime(double seconds) {
+	odometry.setVelocityFilterTime(seconds);
+}
+
 std::vector<double> PlatformDriver::getOdometryVelocity() {
 	return odometry.getOdometryVelocity();
 }

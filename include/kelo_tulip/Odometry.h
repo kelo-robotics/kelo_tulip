@@ -47,6 +47,7 @@
 
 #include "kelo_tulip/Utils.h"
 #include "kelo_tulip/WheelConfig.h"
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <string>
@@ -63,7 +64,11 @@ namespace kelo {
 		void updateOdometry(std::vector<std::vector<double> > enc_pos, std::vector<std::vector<double> > enc_vel, std::vector<uint64_t> ts);
 		void setOdometryPoseIntegrationMethod(std::string method);
 		void setOdometryVelocityCalculationMethod(std::string method);
+		//! Platform velocity, averaged over the velocity filter time.
 		std::vector<double> getOdometryVelocity();
+		//! Averaging time of getOdometryVelocity() [s]: the publish period
+		//! (default 0.02 s, the 50 Hz ROS loop). 0: the last cycle's velocity.
+		void setVelocityFilterTime(double seconds);
 		std::vector<double> getOdometryPose();
 		double getAbsEncDisplacement();
 
@@ -75,6 +80,7 @@ namespace kelo {
 		std::vector<double> calculatePlatformVelocity(const std::vector<double>& vx, const std::vector<double>& vy, bool weighted) const;
 		void calculateRobotPoseArc(double dt);
 		void calculateRobotPoseMidpoint(double dt);
+		void filterVelocity(double dt);
 
 		enum class VelocityCalculationMethod {
 			SIMPLE,
@@ -95,7 +101,13 @@ namespace kelo {
 		std::vector<std::vector<double> > curr_enc_vel;
 		std::vector<uint64_t> curr_ts;
 		std::vector<uint64_t> prev_ts;
-		std::vector<double> odom_vel;
+		std::vector<double> odom_vel;            // last cycle, used for the pose
+		std::vector<double> odom_vel_filtered;   // mean over velocity_window, published
+		double velocity_window = 0.02;
+		static constexpr int window_capacity = 1024;   // > window / cycle (20 at 1 kHz)
+		std::vector<std::array<double, 4> > window_samples;   // (v * dt, dt), ring
+		int window_head = 0, window_count = 0;
+		std::array<double, 4> window_sum = {0.0, 0.0, 0.0, 0.0};
 		std::vector<double> odom_pose;
 		double abs_displacement;
 		bool encoder_initialized;
