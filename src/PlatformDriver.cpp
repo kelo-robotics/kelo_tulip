@@ -475,6 +475,14 @@ void PlatformDriver::doControl() {
 	/* let the wheels give way to each other instead of fighting */
 	velocityPlatformController.applyNullSpaceCorrection(pivot, currentL, currentR, odometry.getOdometryPose(), targetL, targetR);
 
+	/* At standstill the motors are stalled: no back-EMF and no cooling air, so
+	 * every amp is heat. With the full current window the velocity loops hold
+	 * whatever stress driving left between the wheels (units stopped at
+	 * different angles, tyre wear) for as long as the platform stands. The
+	 * standby window, as in INIT/READY, bounds that; a wheel under more stress
+	 * gives way until it is below the limit. */
+	bool standstill = velocityPlatformController.isStandstill();
+
 	for (int i = 0; i < nWheels; i++) {
 		if (wheelRecoveryEnabled)
 			doWheelCheckAndRecovery(i);
@@ -485,10 +493,11 @@ void PlatformDriver::doControl() {
 			rxdata.command1 = COM1_MODE_VELOCITY;
 
 		rxdata.command2 = COM2_UNUSED;
-		rxdata.limit1_p = wheelConfigs[i].model.currentlimit;
-		rxdata.limit1_n = -wheelConfigs[i].model.currentlimit;
-		rxdata.limit2_p = wheelConfigs[i].model.currentlimit;
-		rxdata.limit2_n = -wheelConfigs[i].model.currentlimit;
+		double limit = standstill ? wheelConfigs[i].model.standbycurrent : wheelConfigs[i].model.currentlimit;
+		rxdata.limit1_p = limit;
+		rxdata.limit1_n = -limit;
+		rxdata.limit2_p = limit;
+		rxdata.limit2_n = -limit;
 
 		float setpoint1, setpoint2;
 
