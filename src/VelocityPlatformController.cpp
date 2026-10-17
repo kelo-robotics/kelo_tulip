@@ -212,6 +212,7 @@ namespace kelo
 			target_ang_vel_l = 0.0f;
 			target_ang_vel_r = 0.0f;
 			previous_target_angle.clear();   // no rate across a stop
+			target_angle_rate.clear();
 			return;
 		}
 
@@ -240,11 +241,6 @@ namespace kelo
 						+ wheel_param.relative_position_r.y * unit_pivot_vector.x)
 						+ wheel_param.pivot_position.y;
 
-		/* velocity target vector at pivot position */
-		Point2D target_vel_at_pivot;
-		target_vel_at_pivot.x = platform_ramped_vel_.x - (platform_ramped_vel_.a * wheel_param.pivot_position.y);
-		target_vel_at_pivot.y = platform_ramped_vel_.y + (platform_ramped_vel_.a * wheel_param.pivot_position.x);
-
 		/* The wheels roll without side slip only if they point along the
 		 * velocity of their contact point, not of the pivot: the contact sits
 		 * casteroffset behind the pivot, so when the platform turns the two
@@ -254,15 +250,25 @@ namespace kelo
 		Point2D contact;
 		contact.x = 0.5f * (position_l.x + position_r.x);
 		contact.y = 0.5f * (position_l.y + position_r.y);
+		/* The direction is the ramped velocity plus the command, weighted by
+		 * v0^2 / (|v|^2 + v0^2) of the ramped speed at the contact point
+		 * (v0 = 2 cm/s): while the units turn the ramp is held at zero (see
+		 * updateAlignment) and the command shows where to turn to; when a
+		 * reversal ramps through zero the direction changes over smoothly.
+		 * At speed the command's weight is negligible: any offset from the
+		 * actual motion makes the tyres scrub (0.25 deg doubles the current
+		 * in a figure 8). */
+		float ramped_x = platform_ramped_vel_.x - (platform_ramped_vel_.a * contact.y);
+		float ramped_y = platform_ramped_vel_.y + (platform_ramped_vel_.a * contact.x);
+		const float v0 = 0.02f;
+		float command_share = v0 * v0 / (ramped_x * ramped_x + ramped_y * ramped_y + v0 * v0);
+		Attitude2D blend;
+		blend.x = platform_ramped_vel_.x + command_share * platform_target_vel_.x;
+		blend.y = platform_ramped_vel_.y + command_share * platform_target_vel_.y;
+		blend.a = platform_ramped_vel_.a + command_share * platform_target_vel_.a;
 		Point2D direction;
-		direction.x = platform_ramped_vel_.x - (platform_ramped_vel_.a * contact.y);
-		direction.y = platform_ramped_vel_.y + (platform_ramped_vel_.a * contact.x);
-		/* while the units turn the ramp is held (see updateAlignment): the
-		 * direction to turn to comes from the command */
-		if (target_vel_at_pivot.x * target_vel_at_pivot.x + target_vel_at_pivot.y * target_vel_at_pivot.y < 1e-8f) {
-			direction.x = platform_target_vel_.x - (platform_target_vel_.a * contact.y);
-			direction.y = platform_target_vel_.y + (platform_target_vel_.a * contact.x);
-		}
+		direction.x = blend.x - (blend.a * contact.y);
+		direction.y = blend.y + (blend.a * contact.x);
 
 		/* target pivot vector to angle */
 		float target_pivot_angle = atan2(direction.y, direction.x);
@@ -288,18 +294,37 @@ namespace kelo
 		 * the turning radius changes (figure 8, curves) the target direction
 		 * turns relative to the platform, and the P term alone lags until the
 		 * contact forces turn the pivot against the drives, at their current
-		 * limit. A jump of the direction (command reversed) is not a rate:
-		 * then the P term and updateAlignment turn the unit. */
-		if (previous_target_angle.size() != wheel_params_.size())
+		 * limit. The rate is taken at the pivot: the contact point moves
+		 * with the measured pivot angle, and differentiating that amplifies
+		 * encoder noise. It
+		 * is low-pass filtered (50 ms): the ramp changes its acceleration in
+		 * steps with every new command, and an unfiltered rate makes the
+		 * wheel difference jump that the pivot inertia can't follow
+		 * (chatter at the current limit). */
+		if (previous_target_angle.size() != wheel_params_.size()) {
 			previous_target_angle.assign(wheel_params_.size(), NAN);
+			target_angle_rate.assign(wheel_params_.size(), 0.0f);
+		}
 		float previous = previous_target_angle[wheel_index];
-		previous_target_angle[wheel_index] = target_pivot_angle;
+		/* from the ramped velocity only (the command changes in steps); its
+		 * direction is undefined near zero speed, so the rate fades out
+		 * there (weight |v|^2 / (|v|^2 + v0^2), v0 = 2 cm/s) */
+		float pivot_vel_x = platform_ramped_vel_.x - (platform_ramped_vel_.a * wheel_param.pivot_position.y);
+		float pivot_vel_y = platform_ramped_vel_.y + (platform_ramped_vel_.a * wheel_param.pivot_position.x);
+		float rate_angle = atan2(pivot_vel_y, pivot_vel_x);
+		float speed2 = pivot_vel_x * pivot_vel_x + pivot_vel_y * pivot_vel_y;
+		float rate_weight = speed2 / (speed2 + 0.02f * 0.02f);
+		previous_target_angle[wheel_index] = rate_angle;
 		if (!std::isnan(previous) && last_time_delta > 0.0f) {
-			float step = Utils::getShortestAngle(target_pivot_angle, previous);
-			if (fabs(step) < 0.1f) {
-				float wheel_distance = wheel_param.relative_position_l.y - wheel_param.relative_position_r.y;
-				delta_vel += 0.5f * wheel_distance * step / last_time_delta;
-			}
+			/* saturated: a reversal turns the direction by up to pi in one
+			 * cycle; that is no rate, and only leaves a small, filtered blip */
+			const float max_rate = 2.0f;   // [rad/s]
+			float step = Utils::getShortestAngle(rate_angle, previous);
+			float rate = rate_weight * Utils::clip(step / last_time_delta, max_rate, -max_rate);
+			float k = last_time_delta / (0.05f + last_time_delta);
+			target_angle_rate[wheel_index] += k * (rate - target_angle_rate[wheel_index]);
+			float wheel_distance = wheel_param.relative_position_l.y - wheel_param.relative_position_r.y;
+			delta_vel += 0.5f * wheel_distance * target_angle_rate[wheel_index];
 		}
 
 		/* target velocity of the wheel (dot product with unit pivot vector) */

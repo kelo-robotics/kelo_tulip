@@ -189,6 +189,8 @@ namespace kelo
 			float alignment = 1.0f;
 			// pivot_steer's target direction per unit in the last cycle (NAN: none)
 			std::vector<float> previous_target_angle;
+			// its rate, low-pass filtered [rad/s]
+			std::vector<float> target_angle_rate;
 
 			// null-space correction
 			float null_space_gain = 0.0f;
