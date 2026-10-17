@@ -84,6 +84,7 @@ int main (int argc, char** argv)
 	nh->declare_parameter("device", "");
 	nh->declare_parameter("ros_loop_rate", 50.0);
 	nh->declare_parameter("enable_ethercat_recovery", false);
+	nh->declare_parameter("ethercat_thread_priority", 40);	// SCHED_FIFO 1-99, 0: default policy
 
 	std::vector<kelo::EtherCATModuleROS*> rosModules;
 
@@ -120,6 +121,7 @@ int main (int argc, char** argv)
 	}
 
 	// initialize EtherCAT
+	master->setThreadPriority(nh->get_parameter("ethercat_thread_priority").as_int());
 	while (!master->initEthercat()) {
 		if (delayRetry == 0) {
 			RCLCPP_ERROR(nh->get_logger(), "Failed to initialize EtherCAT");

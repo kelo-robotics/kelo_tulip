@@ -43,7 +43,10 @@
 
 #include "kelo_tulip/EtherCATMaster.h"
 #include "kelo_tulip/Utils.h"
+#include <algorithm>
 #include <cstring>
+#include <pthread.h>
+#include <sched.h>
 #include <iostream>
 
 namespace kelo {
@@ -217,15 +220,37 @@ bool EtherCATMaster::initEthercat() {
 	wkc = expectedWKC;
 	ethercatCheckThread = new std::thread(&EtherCATMaster::ethercatCheck, this);
 
-	// The boost::thread version set SCHED_FIFO priority 40 and a 128 KiB stack in the
-	// thread attributes, but without PTHREAD_EXPLICIT_SCHED, so the scheduling
-	// settings never took effect and the thread always ran with the default policy.
-	// std::thread is started with the same (default) policy, keeping that behavior.
 	ethercatThread = new std::thread(&EtherCATMaster::ethercatHandler, this);
+	applyThreadPriority();
 	std::this_thread::sleep_for(std::chrono::seconds(1));
 	inOP = true;
 
 	return true;
+}
+
+void EtherCATMaster::setThreadPriority(int priority) {
+	threadPriority = priority;
+}
+
+// The cyclic EtherCAT thread runs SCHED_FIFO at threadPriority (default 40),
+// above the ROS thread and ordinary processes, so the 1 ms cycle isn't
+// delayed by them. (The boost::thread version meant to do this but set the
+// policy in the thread attributes without PTHREAD_EXPLICIT_SCHED, so it never
+// took effect.) Needs CAP_SYS_NICE (setcap at install, USE_SETCAP) or an
+// rtprio limit; without it the thread keeps the default policy, with a warning.
+void EtherCATMaster::applyThreadPriority() {
+	if (!ethercatThread || threadPriority <= 0)
+		return;
+	sched_param param{};
+	int lo = sched_get_priority_min(SCHED_FIFO), hi = sched_get_priority_max(SCHED_FIFO);
+	param.sched_priority = std::clamp(threadPriority, lo, hi);
+	int err = pthread_setschedparam(ethercatThread->native_handle(), SCHED_FIFO, &param);
+	if (err != 0)
+		std::cout << "EtherCAT thread: SCHED_FIFO priority " << param.sched_priority << " not set ("
+			<< strerror(err) << "), running with the default policy. Needs CAP_SYS_NICE or an rtprio limit."
+			<< std::endl;
+	else
+		std::cout << "EtherCAT thread: SCHED_FIFO priority " << param.sched_priority << std::endl;
 }
 
 void EtherCATMaster::closeEthercat() {

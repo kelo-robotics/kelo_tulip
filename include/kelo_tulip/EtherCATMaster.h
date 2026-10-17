@@ -84,6 +84,9 @@ public:
 	
 	bool hasWkcError();
 	void resetErrorFlags();
+	//! SCHED_FIFO priority of the cyclic EtherCAT thread (1-99), applied when
+	//! the thread starts; 0 keeps the default policy. Default 40.
+	void setThreadPriority(int priority);
 
 protected:
 	//! Opens the network interface for SOEM (ecx_init on `device`). A
@@ -92,6 +95,7 @@ protected:
 
 	//! Stops and joins the EtherCAT and check threads.
 	void stopThreads();
+	void applyThreadPriority();
 
 	void ethercatHandler();
 	void ethercatCheck();
@@ -124,6 +128,7 @@ protected:
 	bool ethercatInitialized;
 	std::thread* ethercatThread;
 	std::thread* ethercatCheckThread;
+	int threadPriority = 40;
 	volatile bool stopThread;
 	volatile int threadPhase;
 	volatile int pauseThreadMs;
