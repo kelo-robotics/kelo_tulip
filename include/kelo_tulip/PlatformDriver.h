@@ -217,6 +217,10 @@ protected:
 	bool wheelRecoveryEnabled;
 	// set by resetErrorFlags() (ROS thread), handled in step() (EtherCAT thread)
 	std::atomic<bool> wheelResetRequested{false};
+	// timestamp check in step(): sensor and setpoint timestamps must advance
+	// within each period (the ROS loop's 20 ms, where it used to run)
+	Utils::Clock::time_point lastTimestampCheck;
+	double timestampCheckPeriodMs = 20.0;
 
 	//command watchdog: lastCommand is set by setTargetVelocity() (ROS thread),
 	//checked in doControl() (EtherCAT thread)

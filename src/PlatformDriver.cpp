@@ -110,6 +110,7 @@ PlatformDriver::PlatformDriver(const std::vector<WheelConfig>& wheelConfigs, con
 	lastWheelStateEntry.resize(nWheels, now);
 	lastRecoveryAttempt.resize(nWheels, now);
 	lastNormalStatus.resize(nWheels, now);
+	lastTimestampCheck = now;
 	maxRecoveryAttempts = 10;
 	tRecoveryDisable = 10.0; //milliseconds
 	tRecoveryReenable = 1.0; //milliseconds
@@ -169,8 +170,24 @@ bool PlatformDriver::step() {
 	if (nWheels > 0)
 		current_ts = processData[0].sensor_ts; // TODO: atleast use firstWheel
 
-	if (wheelResetRequested.exchange(false))
+	// The timestamp check runs here, once per period, so reading the status
+	// has no side effect (a second getDriverStatus() call in the same period
+	// used to report a timestamp error). A reset re-syncs the timestamps and
+	// restarts the period.
+	Utils::Clock::time_point now = Utils::Clock::now();
+	if (wheelResetRequested.exchange(false)) {
 		resetFailedWheels();
+		for (int i = 0; i < nWheels; i++) {
+			wheel_sensor_ts[i] = processData[i].sensor_ts;
+			wheel_setpoint_ts[i] = processData[i].setpoint_ts;
+			wheelData[i].errorTimestamp = false;
+		}
+		timestampError = false;
+		lastTimestampCheck = now;
+	} else if (Utils::elapsedMs(lastTimestampCheck, now) >= timestampCheckPeriodMs) {
+		checkSmartwheelTimestamp();
+		lastTimestampCheck = now;
+	}
 
 	updateStatusError();
 
@@ -307,10 +324,6 @@ void PlatformDriver::updateStatusError() {
 int PlatformDriver::getDriverStatus() {
 	int status = (int) state;
 
-	int errorTimestampCrit = checkSmartwheelTimestamp();
-	if (errorTimestampCrit == 3)
-		status = DRIVER_STATE_ERROR;
-
 	if (timestampError)
 		status |= DRIVER_ERROR_TIMESTAMP;
 
@@ -328,13 +341,7 @@ void PlatformDriver::resetErrorFlags() {
 	statusError = false;
 	timestampError = false;
 
-	for (int i = 0; i < nWheels; i++) {
-		txpdo1_t* swData = getWheelProcessData(i);
-		wheel_sensor_ts[i] = swData->sensor_ts;
-		wheel_setpoint_ts[i] = swData->setpoint_ts;
-	}
-
-	// failed wheels are re-enabled by the EtherCAT thread, see resetFailedWheels()
+	// timestamps and failed wheels are reset by the EtherCAT thread, see step()
 	wheelResetRequested = true;
 }
 
