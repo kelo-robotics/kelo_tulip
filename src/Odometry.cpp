@@ -93,13 +93,14 @@ void Odometry::updateOdometry(std::vector<std::vector<double> > enc_pos, std::ve
 	if (velocity_calculation_method == VelocityCalculationMethod::SIMPLE)
 		calculateRobotVelocitySimple(dt);
 	else
-		calculateRobotVelocityWeighted(dt);
+		calculateRobotVelocityWeighted();
 
 	//calculate robot displacement and current pose
 	if (pose_integration_method == PoseIntegrationMethod::ARC)
 		calculateRobotPoseArc(dt);
 	else
 		calculateRobotPoseMidpoint(dt);
+
 }
 
 void Odometry::calculateAbsoluteDisplacement() {
@@ -139,20 +140,28 @@ void Odometry::calculateRobotVelocitySimple(double& dt) {
 	odom_vel = calculatePlatformVelocity(vx, vy, false);
 }
 
-void Odometry::calculateRobotVelocityWeighted(double& dt) {
+void Odometry::calculateRobotVelocityWeighted() {
 	std::vector<double> rx, ry;
 	rx.resize(num_wheels, 0);
 	ry.resize(num_wheels, 0);
 
 	for (int i = 0; i < num_wheels; i++) {
 		double wl, wr, wp;
-		double delta_ts = (curr_ts[i] - prev_ts[i]) * 0.000000001;
+		// signed: a drive clock that went back (restart) counts as too large
+		double delta_ts = (static_cast<int64_t>(curr_ts[i] - prev_ts[i])) * 0.000000001;
 		if((delta_ts <= 0.0) || (delta_ts > 0.1))
 		{
 			// delta time too large, or zero, to calculate velocities from encoder position, use drive velocities
 			wl = curr_enc_vel[i][0];
 			wr = -curr_enc_vel[i][1];
 			wp = curr_enc_vel[i][2];
+			if (delta_ts > 0.0 || delta_ts < -0.1) {
+				prev_encoder[i] = curr_encoder[i];
+				prev_ts[i] = curr_ts[i];
+			}
+			// else the drive sent the same sample again (the drives aren't
+			// synchronised to the master's cycle): keep the previous one, so
+			// the next difference spans the whole interval
 		}
 		else
 		{
@@ -161,7 +170,8 @@ void Odometry::calculateRobotVelocityWeighted(double& dt) {
 			wp = Utils::clipAngle(curr_encoder[i][2] - prev_encoder[i][2]) / delta_ts;
 			if (fabs(curr_enc_vel[i][2]) > 10 * M_PI) 
 				wp = curr_enc_vel[i][2];
-			dt = delta_ts;
+			prev_encoder[i] = curr_encoder[i];
+			prev_ts[i] = curr_ts[i];
 		}
 		double theta = Utils::clipAngle(curr_encoder[i][2] - wheel_configs[i].a);
 		double sin_theta = sin(theta);
@@ -176,9 +186,11 @@ void Odometry::calculateRobotVelocityWeighted(double& dt) {
 		ry[i] = (cx * sin_theta) + (cy * cos_theta);
 	}
 
+	// The pose is integrated over the time since the last update (dt), not
+	// over one drive's timestamp interval: with an update every EtherCAT
+	// cycle a drive's interval can span two cycles after a repeated sample,
+	// and the motion would be counted twice.
 	odom_vel = calculatePlatformVelocity(rx, ry, true);
-	prev_encoder = curr_encoder;
-	prev_ts = curr_ts;
 }
 
 std::vector<double> Odometry::calculatePlatformVelocity(const std::vector<double>& vx, const std::vector<double>& vy, bool weighted) const {

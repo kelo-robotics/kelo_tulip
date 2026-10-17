@@ -209,8 +209,7 @@ bool PlatformDriverROS::init(rclcpp::Node::SharedPtr nh, std::string /*configPre
 bool PlatformDriverROS::step() {
 	checkAndPublishSmartWheelStatus();
 
-	//publish the odometry
-	driver->updateOdometry();
+	//publish the odometry (updated every EtherCAT cycle by the driver)
 	publishOdometry();
 
 	//broadcast odom-base_link transform

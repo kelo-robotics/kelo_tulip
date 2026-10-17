@@ -121,7 +121,6 @@ public:
 	virtual bool stepError();
 
 	virtual void setTargetVelocity(double vx, double vy, double va);
-	void updateOdometry();
 	void setOdometryPoseIntegrationMethod(std::string method);
 	void setOdometryVelocityCalculationMethod(std::string method);
 	std::vector<double> getOdometryVelocity();
@@ -166,6 +165,10 @@ public:
 
 protected:
 	int checkSmartwheelTimestamp();
+	//! Odometry update, every EtherCAT cycle from step()
+	void updateOdometry();
+	std::vector<std::vector<double> > odomEncoder, odomVelocity;
+	std::vector<uint64_t> odomTs;
 	virtual void doStop();
 	virtual void doControl();
 	void doWheelCheckAndRecovery(unsigned int wheel);
