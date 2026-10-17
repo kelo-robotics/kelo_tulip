@@ -43,6 +43,7 @@
 
 
 #include <kelo_tulip/VelocityPlatformController.h>
+#include <algorithm>
 #include <math.h>
 
 namespace kelo
@@ -418,6 +419,14 @@ namespace kelo
 			g[1][i] = hy;
 			g[2][i] = px * hy - py * hx;
 		}
+		// At standstill on a flat floor nothing needs to be held, so every
+		// force is an opposing force and removing it moves nothing. A yaw
+		// moment of the rolling forces is then held by the contact side forces
+		// (e.g. the wind-up of a turn): make it part of the null space by
+		// leaving out the yaw row. Only what a slope needs, net force in x/y,
+		// stays; the regularisation below keeps G G^T invertible.
+		if (isStandstill())
+			std::fill(g[2].begin(), g[2].end(), 0.0f);
 
 		float ggt[3][3] = {{0, 0, 0}, {0, 0, 0}, {0, 0, 0}};
 		for (int a = 0; a < 3; a++)
