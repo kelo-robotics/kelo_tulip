@@ -455,13 +455,17 @@ void PlatformDriver::doControl() {
 	// update desired velocity of platform, based on target velocity and velocity ramps
 	checkCommandTimeout();
 
+	/* pivot_steer: hold the speed until the units point the right way */
+	std::vector<float> pivot(nWheels), targetL(nWheels), targetR(nWheels), currentL(nWheels), currentR(nWheels);
+	for (int i = 0; i < nWheels; i++)
+		pivot[i] = getWheelProcessData(i)->encoder_pivot;
+	velocityPlatformController.updateAlignment(pivot);
+
 	velocityPlatformController.calculatePlatformRampedVelocities();
 
 	/* wheel target velocities and measured currents, left/right wheel, positive = forward */
-	std::vector<float> pivot(nWheels), targetL(nWheels), targetR(nWheels), currentL(nWheels), currentR(nWheels);
 	for (int i = 0; i < nWheels; i++) {
 		txpdo1_t* wheel_data = getWheelProcessData(i);
-		pivot[i] = wheel_data->encoder_pivot;
 		velocityPlatformController.calculateWheelTargetVelocity(i, pivot[i], targetL[i], targetR[i]);
 		if (wheelConfigs[i].reverseVelocity) {
 			currentL[i] = wheel_data->current_2_q;

@@ -130,38 +130,44 @@ namespace kelo
 		float time_delta = Utils::elapsedMs(time_last_ramping, now) / 1000.0f;
 		last_time_delta = time_delta;
 
+		// pivot_steer: no speed until the units are aligned (see updateAlignment)
+		Attitude2D target = platform_target_vel_;
+		target.x *= alignment;
+		target.y *= alignment;
+		target.a *= alignment;
+
 		// velocity ramps
 		if (platform_ramped_vel_.x >= 0) {
-			platform_ramped_vel_.x = Utils::clip(platform_target_vel_.x,
+			platform_ramped_vel_.x = Utils::clip(target.x,
 				platform_ramped_vel_.x + time_delta * platform_limits_.max_acc_x,
 				platform_ramped_vel_.x + time_delta * platform_limits_.max_dec_x
 			);
 		} else {
-			platform_ramped_vel_.x = Utils::clip(platform_target_vel_.x,
+			platform_ramped_vel_.x = Utils::clip(target.x,
 				platform_ramped_vel_.x - time_delta * platform_limits_.max_dec_x,
 				platform_ramped_vel_.x - time_delta * platform_limits_.max_acc_x
 			);
 		}
 
 		if (platform_ramped_vel_.y >= 0) {
-			platform_ramped_vel_.y = Utils::clip(platform_target_vel_.y,
+			platform_ramped_vel_.y = Utils::clip(target.y,
 				platform_ramped_vel_.y + time_delta * platform_limits_.max_acc_y,
 				platform_ramped_vel_.y + time_delta * platform_limits_.max_dec_y
 			);
 		} else {
-			platform_ramped_vel_.y = Utils::clip(platform_target_vel_.y,
+			platform_ramped_vel_.y = Utils::clip(target.y,
 				platform_ramped_vel_.y - time_delta * platform_limits_.max_dec_y,
 				platform_ramped_vel_.y - time_delta * platform_limits_.max_acc_y
 			);
 		}
 
 		if (platform_ramped_vel_.a >= 0) {
-			platform_ramped_vel_.a = Utils::clip(platform_target_vel_.a,
+			platform_ramped_vel_.a = Utils::clip(target.a,
 				platform_ramped_vel_.a + time_delta * platform_limits_.max_acc_a,
 				platform_ramped_vel_.a + time_delta * platform_limits_.max_dec_a
 			);
 		} else {
-			platform_ramped_vel_.a = Utils::clip(platform_target_vel_.a,
+			platform_ramped_vel_.a = Utils::clip(target.a,
 				platform_ramped_vel_.a - time_delta * platform_limits_.max_dec_a,
 				platform_ramped_vel_.a - time_delta * platform_limits_.max_acc_a
 			);
@@ -200,7 +206,7 @@ namespace kelo
 		* If this is not done, then the wheels pivot to face front of platform
 		* even when the platform is commanded zero velocity.
 		*/
-		if ( platform_ramped_vel_.x == 0 && platform_ramped_vel_.y == 0 && platform_ramped_vel_.a == 0 )
+		if (isStandstill())
 		{
 			target_ang_vel_l = 0.0f;
 			target_ang_vel_r = 0.0f;
@@ -237,8 +243,16 @@ namespace kelo
 		target_vel_at_pivot.x = platform_ramped_vel_.x - (platform_ramped_vel_.a * wheel_param.pivot_position.y);
 		target_vel_at_pivot.y = platform_ramped_vel_.y + (platform_ramped_vel_.a * wheel_param.pivot_position.x);
 
+		/* while the units turn the ramp is held (see updateAlignment): the
+		 * direction to turn to comes from the command */
+		Point2D direction = target_vel_at_pivot;
+		if (direction.x * direction.x + direction.y * direction.y < 1e-8f) {
+			direction.x = platform_target_vel_.x - (platform_target_vel_.a * wheel_param.pivot_position.y);
+			direction.y = platform_target_vel_.y + (platform_target_vel_.a * wheel_param.pivot_position.x);
+		}
+
 		/* target pivot vector to angle */
-		float target_pivot_angle = atan2(target_vel_at_pivot.y, target_vel_at_pivot.x);
+		float target_pivot_angle = atan2(direction.y, direction.x);
 
 		/* calculate error pivot angle as shortest route */
 		float pivot_error = Utils::getShortestAngle(target_pivot_angle, pivot_angle);
@@ -526,6 +540,28 @@ namespace kelo
 		null_space_gain = gain;
 	}
 
+	void VelocityPlatformController::updateAlignment(const std::vector<float> &raw_pivot_angle)
+	{
+		alignment = 1.0f;
+		if (control_method != ControlMethod::PIVOT_STEER || isStandstill())
+			return;
+		// full speed when every unit is within 0 deg of its direction, none
+		// beyond 30 deg, linear in cos(error) between
+		const float release = cos(M_PI / 6.0);
+		for (size_t i = 0; i < wheel_params_.size() && i < raw_pivot_angle.size(); i++) {
+			const WheelParamVelocity &wp = wheel_params_[i];
+			// target direction of the unit: the commanded platform velocity at its pivot
+			float tx = platform_target_vel_.x - platform_target_vel_.a * wp.pivot_position.y;
+			float ty = platform_target_vel_.y + platform_target_vel_.a * wp.pivot_position.x;
+			if (tx * tx + ty * ty < 1e-8f)
+				continue;   // pivot on the centre of rotation: no direction to align with
+			float pivot_angle = Utils::clipAngle(raw_pivot_angle[i] - wp.pivot_offset);
+			float error = Utils::getShortestAngle(atan2(ty, tx), pivot_angle);
+			float a = (cos(error) - release) / (1.0f - release);
+			alignment = std::min(alignment, std::max(0.0f, a));
+		}
+	}
+
 	void VelocityPlatformController::resetNullSpaceCorrection()
 	{
 		null_space_correction.clear();
@@ -535,7 +571,8 @@ namespace kelo
 
 	bool VelocityPlatformController::isStandstill() const
 	{
-		return platform_ramped_vel_.x == 0 && platform_ramped_vel_.y == 0 && platform_ramped_vel_.a == 0;
+		return platform_ramped_vel_.x == 0 && platform_ramped_vel_.y == 0 && platform_ramped_vel_.a == 0
+			&& platform_target_vel_.x == 0 && platform_target_vel_.y == 0 && platform_target_vel_.a == 0;
 	}
 
 	float VelocityPlatformController::getInternalCurrentNorm() const

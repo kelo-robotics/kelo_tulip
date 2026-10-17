@@ -110,8 +110,23 @@ namespace kelo
 			void setStandstillHoldGain(float gain);
 			//! Clears the null-space correction (when the driver deactivates).
 			void resetNullSpaceCorrection();
-			//! True when the platform is commanded to stand still (ramped velocity zero).
+			//! True when the platform stands still: nothing commanded, nothing left of the ramp.
 			bool isStandstill() const;
+
+			/**
+			 * @brief: pivot_steer turns the wheel units before the platform
+			 * rolls. A unit far from its target direction can't follow the
+			 * platform: the pivot rate the motion demands grows with platform
+			 * speed until the pivot inertia limits it, with high forces and
+			 * scrubbing. So the units turn while the platform is still slow:
+			 * the velocity ramp runs towards the command scaled by the alignment
+			 * of the worst unit (0 beyond 30 deg of pivot error, 1 at 0 deg), so
+			 * speed builds only as the units align, at the normal ramp. Call once
+			 * per control cycle with all raw pivot angles, before
+			 * calculatePlatformRampedVelocities().
+			 */
+			void updateAlignment(const std::vector<float> &raw_pivot_angle);
+			float getAlignment() const { return alignment; }
 			//! Norm of the measured internal (null-space) current, a fighting/health indicator.
 			float getInternalCurrentNorm() const;
 
@@ -169,6 +184,9 @@ namespace kelo
 			Utils::Clock::time_point time_last_ramping;
 			bool first_ramping_call;
 			float pivot_vel_damping_gain;
+
+			// worst unit's alignment with its target direction, 0..1 (pivot_steer)
+			float alignment = 1.0f;
 
 			// null-space correction
 			float null_space_gain = 0.0f;
