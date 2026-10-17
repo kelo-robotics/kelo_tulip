@@ -243,12 +243,23 @@ namespace kelo
 		target_vel_at_pivot.x = platform_ramped_vel_.x - (platform_ramped_vel_.a * wheel_param.pivot_position.y);
 		target_vel_at_pivot.y = platform_ramped_vel_.y + (platform_ramped_vel_.a * wheel_param.pivot_position.x);
 
+		/* The wheels roll without side slip only if they point along the
+		 * velocity of their contact point, not of the pivot: the contact sits
+		 * casteroffset behind the pivot, so when the platform turns the two
+		 * differ (1.6 deg for 1 cm at 0.35 m from the centre), and holding the
+		 * pivot's direction makes the tyres scrub sideways. Contact point
+		 * from the current heading: midway between the wheels. */
+		Point2D contact;
+		contact.x = 0.5f * (position_l.x + position_r.x);
+		contact.y = 0.5f * (position_l.y + position_r.y);
+		Point2D direction;
+		direction.x = platform_ramped_vel_.x - (platform_ramped_vel_.a * contact.y);
+		direction.y = platform_ramped_vel_.y + (platform_ramped_vel_.a * contact.x);
 		/* while the units turn the ramp is held (see updateAlignment): the
 		 * direction to turn to comes from the command */
-		Point2D direction = target_vel_at_pivot;
-		if (direction.x * direction.x + direction.y * direction.y < 1e-8f) {
-			direction.x = platform_target_vel_.x - (platform_target_vel_.a * wheel_param.pivot_position.y);
-			direction.y = platform_target_vel_.y + (platform_target_vel_.a * wheel_param.pivot_position.x);
+		if (target_vel_at_pivot.x * target_vel_at_pivot.x + target_vel_at_pivot.y * target_vel_at_pivot.y < 1e-8f) {
+			direction.x = platform_target_vel_.x - (platform_target_vel_.a * contact.y);
+			direction.y = platform_target_vel_.y + (platform_target_vel_.a * contact.x);
 		}
 
 		/* target pivot vector to angle */
