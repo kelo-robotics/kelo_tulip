@@ -187,6 +187,8 @@ namespace kelo
 
 			// worst unit's alignment with its target direction, 0..1 (pivot_steer)
 			float alignment = 1.0f;
+			// pivot_steer's target direction per unit in the last cycle (NAN: none)
+			std::vector<float> previous_target_angle;
 
 			// null-space correction
 			float null_space_gain = 0.0f;

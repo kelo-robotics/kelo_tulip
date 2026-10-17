@@ -44,6 +44,7 @@
 
 #include <kelo_tulip/VelocityPlatformController.h>
 #include <algorithm>
+#include <cmath>
 #include <math.h>
 
 namespace kelo
@@ -210,6 +211,7 @@ namespace kelo
 		{
 			target_ang_vel_l = 0.0f;
 			target_ang_vel_r = 0.0f;
+			previous_target_angle.clear();   // no rate across a stop
 			return;
 		}
 
@@ -280,6 +282,25 @@ namespace kelo
 
 		/* differential correction speed to minimise pivot_error */
 		float delta_vel = pivot_error * wheel_param.pivot_kp;
+
+		/* Feed-forward of the pivot rate. With velocity-controlled wheels the
+		 * pivot turns exactly as fast as the wheel difference commands; when
+		 * the turning radius changes (figure 8, curves) the target direction
+		 * turns relative to the platform, and the P term alone lags until the
+		 * contact forces turn the pivot against the drives, at their current
+		 * limit. A jump of the direction (command reversed) is not a rate:
+		 * then the P term and updateAlignment turn the unit. */
+		if (previous_target_angle.size() != wheel_params_.size())
+			previous_target_angle.assign(wheel_params_.size(), NAN);
+		float previous = previous_target_angle[wheel_index];
+		previous_target_angle[wheel_index] = target_pivot_angle;
+		if (!std::isnan(previous) && last_time_delta > 0.0f) {
+			float step = Utils::getShortestAngle(target_pivot_angle, previous);
+			if (fabs(step) < 0.1f) {
+				float wheel_distance = wheel_param.relative_position_l.y - wheel_param.relative_position_r.y;
+				delta_vel += 0.5f * wheel_distance * step / last_time_delta;
+			}
+		}
 
 		/* target velocity of the wheel (dot product with unit pivot vector) */
 		float vel_l = target_vel_vec_l.x * unit_pivot_vector.x + target_vel_vec_l.y * unit_pivot_vector.y;
