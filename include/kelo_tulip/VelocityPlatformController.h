@@ -110,8 +110,16 @@ namespace kelo
 			void setStandstillHoldGain(float gain);
 			//! Clears the null-space correction (when the driver deactivates).
 			void resetNullSpaceCorrection();
-			//! True when the platform stands still: nothing commanded, nothing left of the ramp.
-			bool isStandstill() const;
+			/**
+			 * @brief: how much the platform stands still, 0..1: 1 with nothing
+			 * commanded and nothing left of the ramp, falling smoothly with
+			 * speed, v0^2 / (v^2 + v0^2), v0 = 1 mm/s; v^2 sums the squared
+			 * speeds of the ramp and the command (rotation at the farthest
+			 * pivot). Everything that differs between standing and driving
+			 * blends with it (current window, null-space yaw row, position
+			 * hold, relaxation, pivot_steer's steering): no switches.
+			 */
+			float getStandstillWeight() const;
 
 			/**
 			 * @brief: pivot_steer turns the wheel units before the platform
@@ -198,9 +206,12 @@ namespace kelo
 			float last_time_delta = 0.0f;               // [s] of the last ramping step
 			std::vector<float> null_space_correction;   // [m/s] per wheel unit, in null(G)
 			float standstill_hold_gain = 1.0f;          // [1/s]
-			bool standstill_hold = false;
+			bool hold_valid = false;                    // previous_pose set
+			const float standstill_speed = 0.001f;      // [m/s] v0 of getStandstillWeight()
+			float pivot_radius_max = 0.0f;              // [m]
 			std::vector<float> standstill_relax;        // [m/s] per unit, right wheel +, left wheel -
-			float hold_pose[3] = {0.0f, 0.0f, 0.0f};     // odometry pose at the stop
+			float previous_pose[3] = {0.0f, 0.0f, 0.0f}; // odometry pose of the last cycle
+			float hold_error[3] = {0.0f, 0.0f, 0.0f};    // standstill-weighted unplanned motion
 	};
 
 } /* namespace kelo */

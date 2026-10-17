@@ -114,6 +114,8 @@ namespace kelo
 			wheel_param.reverse_velocity = wheel_configs[i].reverseVelocity;
             
 			wheel_params_.push_back(wheel_param);
+			pivot_radius_max = std::max(pivot_radius_max,
+				static_cast<float>(std::hypot(wheel_configs[i].x, wheel_configs[i].y)));
 		}
 	}
 
@@ -203,18 +205,10 @@ namespace kelo
 			float &target_ang_vel_l,
 			float &target_ang_vel_r)
 	{
-		/* command 0 angular vel when platform has been commanded 0 vel
-		* If this is not done, then the wheels pivot to face front of platform
-		* even when the platform is commanded zero velocity.
-		*/
-		if (isStandstill())
-		{
-			target_ang_vel_l = 0.0f;
-			target_ang_vel_r = 0.0f;
-			previous_target_angle.clear();   // no rate across a stop
-			target_angle_rate.clear();
-			return;
-		}
+		/* At standstill the units must not steer (they would turn to face
+		 * the front): the steering terms fade out with the standstill
+		 * weight, and with nothing commanded the wheel speeds are zero. */
+		const float steer = 1.0f - getStandstillWeight();
 
 		const WheelParamVelocity &wheel_param = wheel_params_[wheel_index];
 
@@ -287,7 +281,7 @@ namespace kelo
 		target_vel_vec_r.y = platform_ramped_vel_.y + (platform_ramped_vel_.a * position_r.x);
 
 		/* differential correction speed to minimise pivot_error */
-		float delta_vel = pivot_error * wheel_param.pivot_kp;
+		float delta_vel = steer * pivot_error * wheel_param.pivot_kp;
 
 		/* Feed-forward of the pivot rate. With velocity-controlled wheels the
 		 * pivot turns exactly as fast as the wheel difference commands; when
@@ -324,7 +318,7 @@ namespace kelo
 			float k = last_time_delta / (0.05f + last_time_delta);
 			target_angle_rate[wheel_index] += k * (rate - target_angle_rate[wheel_index]);
 			float wheel_distance = wheel_param.relative_position_l.y - wheel_param.relative_position_r.y;
-			delta_vel += 0.5f * wheel_distance * target_angle_rate[wheel_index];
+			delta_vel += steer * 0.5f * wheel_distance * target_angle_rate[wheel_index];
 		}
 
 		/* target velocity of the wheel (dot product with unit pivot vector) */
@@ -495,9 +489,11 @@ namespace kelo
 		// moment of the rolling forces is then held by the contact side forces
 		// (e.g. the wind-up of a turn): make it part of the null space by
 		// leaving out the yaw row. Only what a slope needs, net force in x/y,
-		// stays; the regularisation below keeps G G^T invertible.
-		if (isStandstill())
-			std::fill(g[2].begin(), g[2].end(), 0.0f);
+		// stays; the regularisation below keeps G G^T invertible. Weighted
+		// with the standstill weight, so it fades in as the platform stops.
+		const float standstill = getStandstillWeight();
+		for (float &v : g[2])
+			v *= 1.0f - standstill;
 
 		float ggt[3][3] = {{0, 0, 0}, {0, 0, 0}, {0, 0, 0}};
 		for (int a = 0; a < 3; a++)
@@ -526,7 +522,7 @@ namespace kelo
 
 		if (null_space_correction.size() != n || null_space_gain <= 0.0f) {
 			null_space_correction.assign(n, 0.0f);
-			standstill_hold = false;
+			hold_valid = false;
 			return;
 		}
 
@@ -550,34 +546,50 @@ namespace kelo
 		// At standstill the platform position is what counts: the integral of
 		// the odometry velocity has to stay zero. The units' relaxation doesn't
 		// move the platform in theory; slip and the odometry's own weighting
-		// let some through, which this holds at the pose of the stop.
+		// let some through, which this holds. The hold error is the motion the
+		// ramp didn't ask for (odometry minus ramped velocity), integrated with
+		// the standstill weight w; it decays while the platform moves (rate
+		// (1 - w) / 10 ms), and the hold acts with w. Counting the odometry
+		// alone would also count the last of a planned stop, and the hold would
+		// then pull back against the rolling resistance for good.
 		if (standstill_relax.size() != n)
 			standstill_relax.assign(n, 0.0f);
-		if (isStandstill() && odometry_pose.size() >= 3) {
-			if (!standstill_hold) {
-				standstill_hold = true;
+		if (odometry_pose.size() >= 3) {
+			if (!hold_valid) {
+				hold_valid = true;
 				for (int k = 0; k < 3; k++)
-					hold_pose[k] = odometry_pose[k];
+					previous_pose[k] = odometry_pose[k];
 			}
-			// The two wheels of a unit may also hold the pivot torque against
-			// each other: let them give way to their difference in current the
-			// same way, one forward and one backward, so the pivot settles.
-			// Only at standstill; while driving that difference is steering.
-			for (size_t i = 0; i < n; i++)
-				standstill_relax[i] -= null_space_gain * 0.5f * (current_r[i] - current_l[i]) * last_time_delta;
-			// pose error in the platform frame
-			float ex = odometry_pose[0] - hold_pose[0], ey = odometry_pose[1] - hold_pose[1];
+			// motion the ramp didn't ask for: odometry step minus ramped step (world frame)
 			float c = cos(odometry_pose[2]), s = sin(odometry_pose[2]);
-			float twist[3] = {-standstill_hold_gain * (c * ex + s * ey),
-			                  -standstill_hold_gain * (-s * ex + c * ey),
-			                  -standstill_hold_gain * Utils::clipAngle(odometry_pose[2] - hold_pose[2])};
+			float dt = last_time_delta;
+			float dx = odometry_pose[0] - previous_pose[0] - (c * platform_ramped_vel_.x - s * platform_ramped_vel_.y) * dt;
+			float dy = odometry_pose[1] - previous_pose[1] - (s * platform_ramped_vel_.x + c * platform_ramped_vel_.y) * dt;
+			float da = Utils::clipAngle(odometry_pose[2] - previous_pose[2]) - platform_ramped_vel_.a * dt;
+			float decay = std::min(1.0f, (1.0f - standstill) * dt / 0.01f);
+			hold_error[0] += standstill * dx - decay * hold_error[0];
+			hold_error[1] += standstill * dy - decay * hold_error[1];
+			hold_error[2] += standstill * da - decay * hold_error[2];
+			for (int k = 0; k < 3; k++)
+				previous_pose[k] = odometry_pose[k];
+			// error in the platform frame
+			float k = standstill * standstill_hold_gain;
+			float twist[3] = {-k * (c * hold_error[0] + s * hold_error[1]),
+			                  -k * (-s * hold_error[0] + c * hold_error[1]),
+			                  -k * hold_error[2]};
 			// the units' rolling speeds for that twist: u = G^T t
 			for (size_t i = 0; i < n; i++)
 				du[i] += g[0][i] * twist[0] + g[1][i] * twist[1] + g[2][i] * twist[2];
-		} else {
-			standstill_hold = false;
-			standstill_relax.assign(n, 0.0f);
 		}
+		// The two wheels of a unit may also hold the pivot torque against
+		// each other: let them give way to their difference in current the
+		// same way, one forward and one backward, so the pivot settles. Only
+		// at standstill (weight w); while driving that difference is steering,
+		// so it decays then (rate (1 - w) / 10 ms).
+		float decay = std::min(1.0f, (1.0f - standstill) * last_time_delta / 0.01f);
+		for (size_t i = 0; i < n; i++)
+			standstill_relax[i] += -standstill * null_space_gain * 0.5f * (current_r[i] - current_l[i]) * last_time_delta
+			                       - decay * standstill_relax[i];
 
 		for (size_t i = 0; i < n; i++) {
 			float w = du[i] * wheel_params_[i].linear_to_angular_velocity;
@@ -600,7 +612,7 @@ namespace kelo
 	void VelocityPlatformController::updateAlignment(const std::vector<float> &raw_pivot_angle)
 	{
 		alignment = 1.0f;
-		if (control_method != ControlMethod::PIVOT_STEER || isStandstill())
+		if (control_method != ControlMethod::PIVOT_STEER)
 			return;
 		// full speed when every unit is within 0 deg of its direction, none
 		// beyond 30 deg, linear in cos(error) between
@@ -610,12 +622,14 @@ namespace kelo
 			// target direction of the unit: the commanded platform velocity at its pivot
 			float tx = platform_target_vel_.x - platform_target_vel_.a * wp.pivot_position.y;
 			float ty = platform_target_vel_.y + platform_target_vel_.a * wp.pivot_position.x;
-			if (tx * tx + ty * ty < 1e-8f)
-				continue;   // pivot on the centre of rotation: no direction to align with
 			float pivot_angle = Utils::clipAngle(raw_pivot_angle[i] - wp.pivot_offset);
 			float error = Utils::getShortestAngle(atan2(ty, tx), pivot_angle);
-			float a = (cos(error) - release) / (1.0f - release);
-			alignment = std::min(alignment, std::max(0.0f, a));
+			float a = std::max(0.0f, (cos(error) - release) / (1.0f - release));
+			// a unit counts by how fast it is to move: one near the centre of
+			// rotation (or with nothing commanded) has no direction to align with
+			float v2 = tx * tx + ty * ty;
+			float weight = v2 / (v2 + standstill_speed * standstill_speed);
+			alignment = std::min(alignment, 1.0f - weight * (1.0f - a));
 		}
 	}
 
@@ -623,13 +637,21 @@ namespace kelo
 	{
 		null_space_correction.clear();
 		standstill_relax.clear();
-		standstill_hold = false;
+		hold_valid = false;
+		for (float &e : hold_error)
+			e = 0.0f;
 	}
 
-	bool VelocityPlatformController::isStandstill() const
+	float VelocityPlatformController::getStandstillWeight() const
 	{
-		return platform_ramped_vel_.x == 0 && platform_ramped_vel_.y == 0 && platform_ramped_vel_.a == 0
-			&& platform_target_vel_.x == 0 && platform_target_vel_.y == 0 && platform_target_vel_.a == 0;
+		// squared speeds of the ramp and the command; rotation counted at the
+		// farthest pivot
+		float r = pivot_radius_max;
+		float v2 = platform_ramped_vel_.x * platform_ramped_vel_.x + platform_ramped_vel_.y * platform_ramped_vel_.y
+		         + platform_ramped_vel_.a * platform_ramped_vel_.a * r * r
+		         + platform_target_vel_.x * platform_target_vel_.x + platform_target_vel_.y * platform_target_vel_.y
+		         + platform_target_vel_.a * platform_target_vel_.a * r * r;
+		return standstill_speed * standstill_speed / (v2 + standstill_speed * standstill_speed);
 	}
 
 	float VelocityPlatformController::getInternalCurrentNorm() const

@@ -484,8 +484,9 @@ void PlatformDriver::doControl() {
 	 * whatever stress driving left between the wheels (units stopped at
 	 * different angles, tyre wear) for as long as the platform stands. The
 	 * standby window, as in INIT/READY, bounds that; a wheel under more stress
-	 * gives way until it is below the limit. */
-	bool standstill = velocityPlatformController.isStandstill();
+	 * gives way until it is below the limit. Blended with the standstill
+	 * weight, so the window narrows smoothly as the platform stops. */
+	double standstill = velocityPlatformController.getStandstillWeight();
 
 	for (int i = 0; i < nWheels; i++) {
 		if (wheelRecoveryEnabled)
@@ -497,7 +498,8 @@ void PlatformDriver::doControl() {
 			rxdata.command1 = COM1_MODE_VELOCITY;
 
 		rxdata.command2 = COM2_UNUSED;
-		double limit = standstill ? wheelConfigs[i].model.standbycurrent : wheelConfigs[i].model.currentlimit;
+		double limit = standstill * wheelConfigs[i].model.standbycurrent
+		               + (1.0 - standstill) * wheelConfigs[i].model.currentlimit;
 		rxdata.limit1_p = limit;
 		rxdata.limit1_n = -limit;
 		rxdata.limit2_p = limit;
