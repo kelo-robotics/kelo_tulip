@@ -76,7 +76,7 @@ namespace kelo
         
 		first_ramping_call = true;
 		control_method = ControlMethod::PIVOT_STEER;
-		pivot_vel_damping_gain = 0.9;
+
 	}
 
 	VelocityPlatformController::~VelocityPlatformController()
@@ -374,13 +374,26 @@ namespace kelo
 		float target_vel_proj_at_pivot = ((target_vel_at_pivot.x * unit_pivot_vector.x) + (target_vel_at_pivot.y * unit_pivot_vector.y));
 		float target_vel_normal_at_pivot = ((target_vel_at_pivot.y * unit_pivot_vector.x) - (target_vel_at_pivot.x * unit_pivot_vector.y));
         
-		/* Add damping to the normal velocity */
+		/* The normal velocity turns the unit about its pivot at
+		 * normal / casteroffset: the full kinematic rate, a steering gain of
+		 * speed / casteroffset (100/s per m/s) that the drives can't follow at
+		 * speed. It is scaled by 1 / (1 + v / v_c): the steering speed
+		 * (scale * v) levels off at v_c, and the scale never reaches zero.
+		 * It used to be 1 - 0.9 * v / v_max with v_max from the translation
+		 * limits (1.41 m/s), which turns negative above 1.57 m/s at a pivot
+		 * (rotation adds to the translation): the unit was then steered away,
+		 * to 180 deg, caster leading, and stayed there. v_c = 2 m/s from
+		 * kelo_sim (GUIDO moves and an 8-unit platform turning at 1 m/s and
+		 * 1 rad/s): lower values make the units lag in curves. */
+		/* Only the correction is scaled: a unit turning with the platform
+		 * (va) needs normal = va * casteroffset; scaling that too makes the
+		 * units lag the platform's rotation with a lasting pivot error, and
+		 * scrub. */
 		float vel_lin = sqrt(target_vel_at_pivot.x * target_vel_at_pivot.x + target_vel_at_pivot.y * target_vel_at_pivot.y);
-		float max_vx = std::max(platform_limits_.max_vel_x, fabs(platform_limits_.min_vel_x));
-		float max_vy = std::max(platform_limits_.max_vel_y, fabs(platform_limits_.min_vel_y));
-		float max_linear_vel = sqrt(max_vx * max_vx + max_vy * max_vy);
-		float damping = pivot_vel_damping_gain * vel_lin / max_linear_vel;
-		target_vel_normal_at_pivot -= damping * target_vel_normal_at_pivot;
+		float caster = -wheel_param.relative_position_l.x;
+		float normal_with_platform = platform_ramped_vel_.a * caster;
+		target_vel_normal_at_pivot = normal_with_platform
+			+ (target_vel_normal_at_pivot - normal_with_platform) / (1.0f + vel_lin / pivot_steer_speed);
         
 		/* Calculate wheel velocities*/
 		float vel_l = target_vel_proj_at_pivot + (target_vel_normal_at_pivot * (wheel_param.relative_position_l.y / wheel_param.relative_position_l.x));

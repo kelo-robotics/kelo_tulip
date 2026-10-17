@@ -191,7 +191,8 @@ namespace kelo
 
 			Utils::Clock::time_point time_last_ramping;
 			bool first_ramping_call;
-			float pivot_vel_damping_gain;
+			// kinematic_projection: speed at which its caster steering levels off [m/s]
+			float pivot_steer_speed = 2.0f;
 
 			// worst unit's alignment with its target direction, 0..1 (pivot_steer)
 			float alignment = 1.0f;
