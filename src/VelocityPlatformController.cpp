@@ -127,6 +127,7 @@ namespace kelo
 		}
 
 		float time_delta = Utils::elapsedMs(time_last_ramping, now) / 1000.0f;
+		last_time_delta = time_delta;
 
 		// velocity ramps
 		if (platform_ramped_vel_.x >= 0) {
@@ -341,6 +342,196 @@ namespace kelo
 		out << "target_vel: " << controller.platform_target_vel_ << std::endl;
 		out << "ramped_vel: " << controller.platform_ramped_vel_ << std::endl;
 		return out;
+	}
+
+	namespace {
+
+	// Inverts a symmetric 3x3 matrix; false if it is singular.
+	bool invert3(const float m[3][3], float inv[3][3])
+	{
+		float c00 = m[1][1] * m[2][2] - m[1][2] * m[2][1];
+		float c01 = m[1][2] * m[2][0] - m[1][0] * m[2][2];
+		float c02 = m[1][0] * m[2][1] - m[1][1] * m[2][0];
+		float det = m[0][0] * c00 + m[0][1] * c01 + m[0][2] * c02;
+		if (fabs(det) < 1e-12f)
+			return false;
+		float k = 1.0f / det;
+		inv[0][0] = c00 * k;
+		inv[0][1] = (m[0][2] * m[2][1] - m[0][1] * m[2][2]) * k;
+		inv[0][2] = (m[0][1] * m[1][2] - m[0][2] * m[1][1]) * k;
+		inv[1][0] = c01 * k;
+		inv[1][1] = (m[0][0] * m[2][2] - m[0][2] * m[2][0]) * k;
+		inv[1][2] = (m[0][2] * m[1][0] - m[0][0] * m[1][2]) * k;
+		inv[2][0] = c02 * k;
+		inv[2][1] = (m[0][1] * m[2][0] - m[0][0] * m[2][1]) * k;
+		inv[2][2] = (m[0][0] * m[1][1] - m[0][1] * m[1][0]) * k;
+		return true;
+	}
+
+	// out = (I - G^T (G G^T)^-1 G) in: the part of `in` in null(G). g has 3 rows.
+	void projectNull(const std::vector<float> g[3], const float ggt_inv[3][3],
+			const std::vector<float> &in, std::vector<float> &out)
+	{
+		size_t m = in.size();
+		float w[3] = {0.0f, 0.0f, 0.0f};
+		for (int a = 0; a < 3; a++)
+			for (size_t j = 0; j < m; j++)
+				w[a] += g[a][j] * in[j];
+		float l[3] = {0.0f, 0.0f, 0.0f};
+		for (int a = 0; a < 3; a++)
+			for (int b = 0; b < 3; b++)
+				l[a] += ggt_inv[a][b] * w[b];
+		out.resize(m);
+		for (size_t j = 0; j < m; j++)
+			out[j] = in[j] - (g[0][j] * l[0] + g[1][j] * l[1] + g[2][j] * l[2]);
+	}
+
+	} // namespace
+
+	void VelocityPlatformController::applyNullSpaceCorrection(
+			const std::vector<float> &raw_pivot_angle,
+			const std::vector<float> &current_l,
+			const std::vector<float> &current_r,
+			const std::vector<double> &odometry_pose,
+			std::vector<float> &target_ang_vel_l,
+			std::vector<float> &target_ang_vel_r)
+	{
+		// Per wheel unit, not per wheel: the unit sits on a free pivot, so the
+		// difference between its two wheels steers it, and that belongs to the
+		// pivot controller. Only what the unit pushes as a whole, the mean of
+		// its wheels, takes part: along its heading h at its contact point p,
+		// so column i of the wrench map G is [h_x, h_y, p x h]. With N units
+		// null(G) has N - 3 dimensions: the units pushing against each other.
+		const size_t n = wheel_params_.size();
+
+		std::vector<float> g[3] = {std::vector<float>(n), std::vector<float>(n), std::vector<float>(n)};
+		for (size_t i = 0; i < n; i++) {
+			const WheelParamVelocity &wp = wheel_params_[i];
+			float pivot_angle = Utils::clipAngle(raw_pivot_angle[i] - wp.pivot_offset);
+			float hx = cos(pivot_angle), hy = sin(pivot_angle);
+			// contact point: midway between the wheels, behind the pivot
+			float rx = 0.5f * (wp.relative_position_l.x + wp.relative_position_r.x);
+			float ry = 0.5f * (wp.relative_position_l.y + wp.relative_position_r.y);
+			float px = rx * hx - ry * hy + wp.pivot_position.x;
+			float py = rx * hy + ry * hx + wp.pivot_position.y;
+			g[0][i] = hx;
+			g[1][i] = hy;
+			g[2][i] = px * hy - py * hx;
+		}
+
+		float ggt[3][3] = {{0, 0, 0}, {0, 0, 0}, {0, 0, 0}};
+		for (int a = 0; a < 3; a++)
+			for (int b = 0; b < 3; b++)
+				for (size_t i = 0; i < n; i++)
+					ggt[a][b] += g[a][i] * g[b][i];
+		// When all units point the same way the platform can't push sideways
+		// and G G^T is singular; regularising keeps the projector defined in
+		// exactly the straight driving where tyre-wear fighting shows up.
+		for (int a = 0; a < 3; a++)
+			ggt[a][a] += 1e-6f;
+		float ggt_inv[3][3];
+		if (!invert3(ggt, ggt_inv)) {
+			internal_current_norm = 0.0f;
+			return;
+		}
+
+		std::vector<float> current(n), internal;
+		for (size_t i = 0; i < n; i++)
+			current[i] = 0.5f * (current_l[i] + current_r[i]);
+		projectNull(g, ggt_inv, current, internal);
+		float s = 0.0f;
+		for (size_t i = 0; i < n; i++)
+			s += internal[i] * internal[i];
+		internal_current_norm = sqrt(s);
+
+		if (null_space_correction.size() != n || null_space_gain <= 0.0f) {
+			null_space_correction.assign(n, 0.0f);
+			standstill_hold = false;
+			return;
+		}
+
+		// Force integrates to velocity, and velocity is what the drives
+		// control, so the correction is the integral of the internal current: a
+		// unit that pushes harder than its share slows down, one that brakes
+		// speeds up, both wheels alike, until the fighting is gone. Slow (the
+		// gain), so the drives' velocity loops settle in between. It is kept in
+		// null(G), which turns with the pivots, so it doesn't move the
+		// platform. It also runs at standstill: the units may then roll against
+		// each other to relax the stress the drives would otherwise hold.
+		// resetNullSpaceCorrection() clears it when the driver deactivates.
+		std::vector<float> kept;
+		projectNull(g, ggt_inv, null_space_correction, kept);
+		std::vector<float> du(n);
+		for (size_t i = 0; i < n; i++) {
+			null_space_correction[i] = kept[i] - null_space_gain * internal[i] * last_time_delta;
+			du[i] = null_space_correction[i];
+		}
+
+		// At standstill the platform position is what counts: the integral of
+		// the odometry velocity has to stay zero. The units' relaxation doesn't
+		// move the platform in theory; slip and the odometry's own weighting
+		// let some through, which this holds at the pose of the stop.
+		if (standstill_relax.size() != n)
+			standstill_relax.assign(n, 0.0f);
+		if (isStandstill() && odometry_pose.size() >= 3) {
+			if (!standstill_hold) {
+				standstill_hold = true;
+				for (int k = 0; k < 3; k++)
+					hold_pose[k] = odometry_pose[k];
+			}
+			// The two wheels of a unit may also hold the pivot torque against
+			// each other: let them give way to their difference in current the
+			// same way, one forward and one backward, so the pivot settles.
+			// Only at standstill; while driving that difference is steering.
+			for (size_t i = 0; i < n; i++)
+				standstill_relax[i] -= null_space_gain * 0.5f * (current_r[i] - current_l[i]) * last_time_delta;
+			// pose error in the platform frame
+			float ex = odometry_pose[0] - hold_pose[0], ey = odometry_pose[1] - hold_pose[1];
+			float c = cos(odometry_pose[2]), s = sin(odometry_pose[2]);
+			float twist[3] = {-standstill_hold_gain * (c * ex + s * ey),
+			                  -standstill_hold_gain * (-s * ex + c * ey),
+			                  -standstill_hold_gain * Utils::clipAngle(odometry_pose[2] - hold_pose[2])};
+			// the units' rolling speeds for that twist: u = G^T t
+			for (size_t i = 0; i < n; i++)
+				du[i] += g[0][i] * twist[0] + g[1][i] * twist[1] + g[2][i] * twist[2];
+		} else {
+			standstill_hold = false;
+			standstill_relax.assign(n, 0.0f);
+		}
+
+		for (size_t i = 0; i < n; i++) {
+			float w = du[i] * wheel_params_[i].linear_to_angular_velocity;
+			float d = standstill_relax[i] * wheel_params_[i].linear_to_angular_velocity;
+			target_ang_vel_l[i] += w - d;
+			target_ang_vel_r[i] += w + d;
+		}
+	}
+
+	void VelocityPlatformController::setStandstillHoldGain(float gain)
+	{
+		standstill_hold_gain = gain;
+	}
+
+	void VelocityPlatformController::setNullSpaceGain(float gain)
+	{
+		null_space_gain = gain;
+	}
+
+	void VelocityPlatformController::resetNullSpaceCorrection()
+	{
+		null_space_correction.clear();
+		standstill_relax.clear();
+		standstill_hold = false;
+	}
+
+	bool VelocityPlatformController::isStandstill() const
+	{
+		return platform_ramped_vel_.x == 0 && platform_ramped_vel_.y == 0 && platform_ramped_vel_.a == 0;
+	}
+
+	float VelocityPlatformController::getInternalCurrentNorm() const
+	{
+		return internal_current_norm;
 	}
 
 	void VelocityPlatformController::setPlatformTargetVelocity(

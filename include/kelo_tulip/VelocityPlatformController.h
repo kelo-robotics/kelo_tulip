@@ -73,6 +73,48 @@ namespace kelo
 			void calculateWheelTargetVelocityKinematicProjection(const size_t &wheel_index, const float &pivot_angle,
 												float &target_ang_vel_l, float &target_ang_vel_r);
 
+			/**
+			 * @brief: internal-force (null-space) correction over all wheel units.
+			 *
+			 * N wheel units push the 3-DoF platform; force patterns in the
+			 * N - 3 dimensional null space of the wrench map G move nothing:
+			 * the units fight each other for every small inconsistency (pivot
+			 * calibration, tyre wear, slip) and the drives' velocity loops wind
+			 * up against each other. The measured current (per unit, the mean of
+			 * its two wheels; their difference steers the pivot) projected into
+			 * null(G) is that fighting; subtracting it, scaled, from both wheel
+			 * speed targets of each unit gives way to it without changing the
+			 * platform motion (the correction stays in null(G)). Integral, so a
+			 * lasting mismatch (tyre wear) is cancelled completely; a
+			 * proportional correction can't, it would need a gain above the
+			 * stability limit set by the drives' velocity loops.
+			 *
+			 * The correction keeps running at standstill, so the units can roll
+			 * against each other to relax stress; the odometry pose at the stop
+			 * is held meanwhile (the integral of the odometry velocity stays zero).
+			 *
+			 * Inputs per wheel unit, in wheel convention (left/right wheel,
+			 * positive = rolling forward): the raw pivot encoder angle, the
+			 * measured current and the target angular velocities from
+			 * calculateWheelTargetVelocity(), which are corrected in place; and
+			 * the odometry pose (x, y, a).
+			 */
+			void applyNullSpaceCorrection(const std::vector<float> &raw_pivot_angle,
+												const std::vector<float> &current_l, const std::vector<float> &current_r,
+												const std::vector<double> &odometry_pose,
+												std::vector<float> &target_ang_vel_l, std::vector<float> &target_ang_vel_r);
+
+			//! Null-space gain [(m/s) per current unit per s]; 0 disables the correction.
+			void setNullSpaceGain(float gain);
+			//! Position hold at standstill while the correction runs [1/s].
+			void setStandstillHoldGain(float gain);
+			//! Clears the null-space correction (when the driver deactivates).
+			void resetNullSpaceCorrection();
+			//! True when the platform is commanded to stand still (ramped velocity zero).
+			bool isStandstill() const;
+			//! Norm of the measured internal (null-space) current, a fighting/health indicator.
+			float getInternalCurrentNorm() const;
+
 			void setPlatformTargetVelocity(const float &vel_x, const float &vel_y, const float &vel_a);
 
 			void setControlMethod(std::string method);
@@ -127,6 +169,16 @@ namespace kelo
 			Utils::Clock::time_point time_last_ramping;
 			bool first_ramping_call;
 			float pivot_vel_damping_gain;
+
+			// null-space correction
+			float null_space_gain = 0.0f;
+			float internal_current_norm = 0.0f;
+			float last_time_delta = 0.0f;               // [s] of the last ramping step
+			std::vector<float> null_space_correction;   // [m/s] per wheel unit, in null(G)
+			float standstill_hold_gain = 1.0f;          // [1/s]
+			bool standstill_hold = false;
+			std::vector<float> standstill_relax;        // [m/s] per unit, right wheel +, left wheel -
+			float hold_pose[3] = {0.0f, 0.0f, 0.0f};     // odometry pose at the stop
 	};
 
 } /* namespace kelo */

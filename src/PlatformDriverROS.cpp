@@ -81,6 +81,8 @@ bool PlatformDriverROS::init(rclcpp::Node::SharedPtr nh, std::string /*configPre
 	nh->declare_parameter("odometry.pose_integration_method", "midpoint");
 	nh->declare_parameter("control.method", "pivot_steer");
 	nh->declare_parameter("control.cmd_vel_timeout", 0.5);	// [s] stop without new commands, 0: off
+	nh->declare_parameter("control.null_space_gain", 0.0);	// [(m/s) per current unit per s], 0: off
+	nh->declare_parameter("control.standstill_hold_gain", 1.0);	// [1/s] odometry position hold at standstill
 	nh->declare_parameter("control.limits.vel.max.x", 1.0);
 	nh->declare_parameter("control.limits.vel.max.y", 1.0);
 	nh->declare_parameter("control.limits.vel.max.a", 1.0);
@@ -137,6 +139,8 @@ bool PlatformDriverROS::init(rclcpp::Node::SharedPtr nh, std::string /*configPre
 		driver->setControlMethod(method.as_string());
 
 	driver->setCommandTimeout(nh->get_parameter("control.cmd_vel_timeout").as_double());
+	driver->setNullSpaceGain(nh->get_parameter("control.null_space_gain").as_double());
+	driver->setStandstillHoldGain(nh->get_parameter("control.standstill_hold_gain").as_double());
 	if (nh->get_parameter("control.limits.vel.max.x", x))
 		driver->setMaxVelX(fabs(x.as_double()));
 	if (nh->get_parameter("control.limits.vel.max.y", x))

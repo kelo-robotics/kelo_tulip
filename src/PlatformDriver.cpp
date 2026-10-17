@@ -421,6 +421,9 @@ void PlatformDriver::SetState(int wheel, uint16_t state) {
 }
 
 void PlatformDriver::doStop() {
+	// not active: whatever the wheels compensated no longer applies
+	velocityPlatformController.resetNullSpaceCorrection();
+
 	rxpdo1_t rxdata;
 	rxdata.timestamp = current_ts + 100 * 1000; // TODO
 	rxdata.setpoint1 = 0;
@@ -454,6 +457,24 @@ void PlatformDriver::doControl() {
 
 	velocityPlatformController.calculatePlatformRampedVelocities();
 
+	/* wheel target velocities and measured currents, left/right wheel, positive = forward */
+	std::vector<float> pivot(nWheels), targetL(nWheels), targetR(nWheels), currentL(nWheels), currentR(nWheels);
+	for (int i = 0; i < nWheels; i++) {
+		txpdo1_t* wheel_data = getWheelProcessData(i);
+		pivot[i] = wheel_data->encoder_pivot;
+		velocityPlatformController.calculateWheelTargetVelocity(i, pivot[i], targetL[i], targetR[i]);
+		if (wheelConfigs[i].reverseVelocity) {
+			currentL[i] = wheel_data->current_2_q;
+			currentR[i] = -wheel_data->current_1_q;
+		} else {
+			currentL[i] = wheel_data->current_1_q;
+			currentR[i] = -wheel_data->current_2_q;
+		}
+	}
+
+	/* let the wheels give way to each other instead of fighting */
+	velocityPlatformController.applyNullSpaceCorrection(pivot, currentL, currentR, odometry.getOdometryPose(), targetL, targetR);
+
 	for (int i = 0; i < nWheels; i++) {
 		if (wheelRecoveryEnabled)
 			doWheelCheckAndRecovery(i);
@@ -462,24 +483,22 @@ void PlatformDriver::doControl() {
 			rxdata.command1 = COM1_ENABLE1 | COM1_ENABLE2 | COM1_MODE_VELOCITY;
 		else
 			rxdata.command1 = COM1_MODE_VELOCITY;
-		
+
 		rxdata.command2 = COM2_UNUSED;
 		rxdata.limit1_p = wheelConfigs[i].model.currentlimit;
 		rxdata.limit1_n = -wheelConfigs[i].model.currentlimit;
 		rxdata.limit2_p = wheelConfigs[i].model.currentlimit;
 		rxdata.limit2_n = -wheelConfigs[i].model.currentlimit;
 
-		txpdo1_t* wheel_data = getWheelProcessData(i);
-
 		float setpoint1, setpoint2;
 
-		/* calculate wheel target velocity */
+		/* map the wheels to the motors */
 		if (wheelConfigs[i].reverseVelocity) {
-			velocityPlatformController.calculateWheelTargetVelocity(i, wheel_data->encoder_pivot, setpoint2, setpoint1);
-			setpoint1 *= -1;
+			setpoint1 = -targetR[i];
+			setpoint2 = targetL[i];
 		} else {
-			velocityPlatformController.calculateWheelTargetVelocity(i, wheel_data->encoder_pivot, setpoint1, setpoint2);
-			setpoint2 *= -1;
+			setpoint1 = targetL[i];
+			setpoint2 = -targetR[i];
 		}
 
 		/* avoid sending close to zero values */
@@ -639,6 +658,18 @@ void PlatformDriver::setCanChangeActive() {
 void PlatformDriver::setTargetVelocity(double vx, double vy, double va) {
 	lastCommand = Utils::Clock::now().time_since_epoch().count();
 	velocityPlatformController.setPlatformTargetVelocity(vx, vy, va);
+}
+
+void PlatformDriver::setNullSpaceGain(double gain) {
+	velocityPlatformController.setNullSpaceGain(gain);
+}
+
+void PlatformDriver::setStandstillHoldGain(double gain) {
+	velocityPlatformController.setStandstillHoldGain(gain);
+}
+
+double PlatformDriver::getInternalCurrentNorm() {
+	return velocityPlatformController.getInternalCurrentNorm();
 }
 
 void PlatformDriver::setCommandTimeout(double seconds) {

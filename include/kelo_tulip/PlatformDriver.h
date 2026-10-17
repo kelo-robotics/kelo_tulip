@@ -154,6 +154,13 @@ public:
 	//! Stop the platform when no velocity command arrived for `seconds`
 	//! (0 disables the watchdog). Default 0.5 s.
 	void setCommandTimeout(double seconds);
+	//! Let the wheels give way to internal (null-space) current, see
+	//! VelocityPlatformController::applyNullSpaceCorrection. 0 disables it.
+	void setNullSpaceGain(double gain);
+	//! Odometry position hold at standstill while the null-space correction runs [1/s].
+	void setStandstillHoldGain(double gain);
+	//! How hard the wheels currently fight each other [current units].
+	double getInternalCurrentNorm();
 
 	void SetState(int wheel, uint16_t state);
 
