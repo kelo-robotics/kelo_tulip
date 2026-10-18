@@ -13,9 +13,10 @@ platform_driver:
       # stop the platform when no cmd_vel/joy command arrived for this long [s], 0: off
       cmd_vel_timeout: 0.5
       # let the wheel units give way to each other's internal (null-space) current
-      # [(m/s) per current unit per s], 0: off. The current unit depends on the
-      # model (KD105 A, KD108/KD165 pu); 0.6 was tuned in simulation for KD108.
-      null_space_gain: 0.0
+      # [(m/s) per currentlimit per s], 0: off. The currents are taken as a
+      # fraction of each wheel model's currentlimit, so one value fits KD105
+      # (A), KD108 and KD165 (per unit). Default 0.3, tuned in simulation (KD108).
+      null_space_gain: 0.3
       limits:
         vel:
           max:

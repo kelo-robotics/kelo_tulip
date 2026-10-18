@@ -104,7 +104,9 @@ namespace kelo
 												const std::vector<double> &odometry_pose,
 												std::vector<float> &target_ang_vel_l, std::vector<float> &target_ang_vel_r);
 
-			//! Null-space gain [(m/s) per current unit per s]; 0 disables the correction.
+			//! Null-space gain [(m/s) per currentlimit per s], the currents being
+			//! given as a fraction of the model's currentlimit; 0 disables the
+			//! correction. Default 0.3 (simulation, KD108).
 			void setNullSpaceGain(float gain);
 			//! Position hold at standstill while the correction runs [1/s].
 			void setStandstillHoldGain(float gain);
@@ -135,7 +137,8 @@ namespace kelo
 			 */
 			void updateAlignment(const std::vector<float> &raw_pivot_angle);
 			float getAlignment() const { return alignment; }
-			//! Norm of the measured internal (null-space) current, a fighting/health indicator.
+			//! Norm of the measured internal (null-space) current, a fighting/health
+			//! indicator [fraction of currentlimit].
 			float getInternalCurrentNorm() const;
 
 			void setPlatformTargetVelocity(const float &vel_x, const float &vel_y, const float &vel_a);
@@ -202,7 +205,7 @@ namespace kelo
 			std::vector<float> target_angle_rate;
 
 			// null-space correction
-			float null_space_gain = 0.0f;
+			float null_space_gain = 0.3f;
 			float internal_current_norm = 0.0f;
 			float last_time_delta = 0.0f;               // [s] of the last ramping step
 			std::vector<float> null_space_correction;   // [m/s] per wheel unit, in null(G)

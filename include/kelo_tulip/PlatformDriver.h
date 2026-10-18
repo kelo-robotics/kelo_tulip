@@ -160,7 +160,7 @@ public:
 	void setNullSpaceGain(double gain);
 	//! Odometry position hold at standstill while the null-space correction runs [1/s].
 	void setStandstillHoldGain(double gain);
-	//! How hard the wheels currently fight each other [current units].
+	//! How hard the wheels currently fight each other [fraction of currentlimit].
 	double getInternalCurrentNorm();
 
 	void SetState(int wheel, uint16_t state);

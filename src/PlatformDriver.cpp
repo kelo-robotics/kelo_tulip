@@ -475,16 +475,20 @@ void PlatformDriver::doControl() {
 
 	velocityPlatformController.calculatePlatformRampedVelocities();
 
-	/* wheel target velocities and measured currents, left/right wheel, positive = forward */
+	/* wheel target velocities and measured currents, left/right wheel, positive = forward.
+	 * The currents as a fraction of the model's currentlimit: the drives
+	 * report KD105 in A, KD108/KD165 in per unit, and the null-space gain is
+	 * meant to act alike on all of them */
 	for (int i = 0; i < nWheels; i++) {
 		txpdo1_t* wheel_data = getWheelProcessData(i);
 		velocityPlatformController.calculateWheelTargetVelocity(i, pivot[i], targetL[i], targetR[i]);
+		float scale = wheelConfigs[i].model.currentlimit > 0.0 ? 1.0f / wheelConfigs[i].model.currentlimit : 1.0f;
 		if (wheelConfigs[i].reverseVelocity) {
-			currentL[i] = wheel_data->current_2_q;
-			currentR[i] = -wheel_data->current_1_q;
+			currentL[i] = scale * wheel_data->current_2_q;
+			currentR[i] = -scale * wheel_data->current_1_q;
 		} else {
-			currentL[i] = wheel_data->current_1_q;
-			currentR[i] = -wheel_data->current_2_q;
+			currentL[i] = scale * wheel_data->current_1_q;
+			currentR[i] = -scale * wheel_data->current_2_q;
 		}
 	}
 
