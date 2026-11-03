@@ -58,10 +58,10 @@ bool RobileMasterBatteryROS::init(rclcpp::Node::SharedPtr nh, std::string config
 	nh->declare_parameter(configPrefix + "ethercat_number", 0);
 	nh->declare_parameter("robile_master_battery_ethercat_number", 0);
 
-	// get EtherCAT slave number
+	/* get EtherCAT slave number */
 	int ethercatNumber = nh->get_parameter(configPrefix + "ethercat_number").as_int();
 	if (!(ethercatNumber > 0)) {
-		// Try deprecated alternative method
+		/* Try deprecated alternative method */
 		ethercatNumber = nh->get_parameter("robile_master_battery_ethercat_number").as_int();
 		if (!(ethercatNumber > 0)) {
 			std::cerr << "EtherCAT number for robile master battery not set." << std::endl;
@@ -69,12 +69,12 @@ bool RobileMasterBatteryROS::init(rclcpp::Node::SharedPtr nh, std::string config
 		}
 	}
 
-	// create EtherCAT module
+	/* create EtherCAT module */
 	battery = new RobileMasterBattery(ethercatNumber);
 	if (!battery)
 		return false;
 
-	// setup publishers and subscribers
+	/* setup publishers and subscribers */
 	batteryPublisher = nh->create_publisher<std_msgs::msg::Float32>(topicPrefix + "voltage", 10);
 	processDataInputPublisher = nh->create_publisher<std_msgs::msg::Float64MultiArray>(topicPrefix + "ethercat_input", 10);
 
@@ -87,7 +87,7 @@ bool RobileMasterBatteryROS::init(rclcpp::Node::SharedPtr nh, std::string config
 }
 
 bool RobileMasterBatteryROS::step() {
-	// publish voltage
+	/* publish voltage */
 	std_msgs::msg::Float32 msgBattery;
 	msgBattery.data = battery->getVoltage();
 	batteryPublisher->publish(msgBattery);
@@ -99,7 +99,7 @@ bool RobileMasterBatteryROS::step() {
 
 std::string RobileMasterBatteryROS::getType() {
 	return "robile_master_battery";
-};
+}
 
 EtherCATModule* RobileMasterBatteryROS::getEtherCATModule() {
 	return battery;
@@ -224,4 +224,4 @@ void RobileMasterBatteryROS::publishEthercatInput() {
 	processDataInputPublisher->publish(msg);
 }
 
-} //namespace kelo
+} /* namespace kelo */

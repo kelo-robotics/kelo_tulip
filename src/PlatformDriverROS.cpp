@@ -46,6 +46,21 @@
 
 namespace kelo {
 
+/* Parameter declaration helper, used only here. */
+namespace {
+
+	/* ParameterDescriptor::dynamic_typing exists from Galactic on, together
+	 * with static parameter types; Foxy types no parameter statically, so there
+	 * is nothing to relax there. */
+	template<typename D> auto allowAnyType(D& descriptor, int) -> decltype(descriptor.dynamic_typing, void())
+	{
+		descriptor.dynamic_typing = true;
+	}
+
+	template<typename D> void allowAnyType(D&, long) {}
+
+} /* anonymous namespace */
+
 PlatformDriverROS::PlatformDriverROS()
 	: driver(NULL)
 	, odom_broadcaster(nullptr)
@@ -306,7 +321,7 @@ void PlatformDriverROS::readWheelConfig() {
 		/* accepts true/false and the older 1/0 notation */
 		rcl_interfaces::msg::ParameterDescriptor reverseDescriptor;
 		reverseDescriptor.description = "true/1: motor 1 drives the right wheel, mounted mirrored (default)";
-		reverseDescriptor.dynamic_typing = true;
+		allowAnyType(reverseDescriptor, 0);
 		nh->declare_parameter(groupName + ".reverse_velocity", rclcpp::ParameterValue(true), reverseDescriptor);
 
 		kelo::WheelConfig config;
