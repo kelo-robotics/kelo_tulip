@@ -85,18 +85,18 @@ void Odometry::updateOdometry(std::vector<std::vector<double> > enc_pos, std::ve
 
 	calculateAbsoluteDisplacement();
 
-	//calculate time since last odometry calculation
+	/* calculate time since last odometry calculation */
 	Utils::Clock::time_point now = Utils::Clock::now();
 	double dt = std::chrono::duration<double>(now - t_last_odom).count();
 	t_last_odom = now;
-	
-	//calculate robot velocity
+
+	/* calculate robot velocity */
 	if (velocity_calculation_method == VelocityCalculationMethod::SIMPLE)
 		calculateRobotVelocitySimple(dt);
 	else
 		calculateRobotVelocityWeighted();
 
-	//calculate robot displacement and current pose
+	/* calculate robot displacement and current pose */
 	if (pose_integration_method == PoseIntegrationMethod::ARC)
 		calculateRobotPoseArc(dt);
 	else
@@ -105,11 +105,7 @@ void Odometry::updateOdometry(std::vector<std::vector<double> > enc_pos, std::ve
 	filterVelocity(dt);
 }
 
-// The published velocity is the mean over the last velocity_window seconds
-// (the publish period): a moving average has zeros at the publish rate and
-// its multiples, so the per-cycle noise doesn't alias into the published
-// samples, and it is the platform's mean velocity between two of them.
-// Running sums over a ring buffer of (velocity * dt, dt).
+/* Moving average of the platform velocity, see getOdometryVelocity(). */
 void Odometry::filterVelocity(double dt) {
 	if (dt <= 0.0)
 		return;
@@ -119,7 +115,7 @@ void Odometry::filterVelocity(double dt) {
 	}
 	if (window_samples.empty())
 		window_samples.assign(window_capacity, {0.0, 0.0, 0.0, 0.0});
-	if (window_count == window_capacity) {   // full: drop the oldest regardless
+	if (window_count == window_capacity) { /* full: drop the oldest regardless */
 		const std::array<double, 4>& old = window_samples[window_head];
 		for (int k = 0; k < 4; k++)
 			window_sum[k] -= old[k];
@@ -131,7 +127,8 @@ void Odometry::filterVelocity(double dt) {
 	window_count++;
 	for (int k = 0; k < 4; k++)
 		window_sum[k] += sample[k];
-	// drop the oldest samples while the rest still covers the window
+
+	/* drop the oldest samples while the rest still covers the window */
 	while (window_count > 1 && window_sum[3] - window_samples[window_head][3] >= velocity_window) {
 		const std::array<double, 4>& old = window_samples[window_head];
 		for (int k = 0; k < 4; k++)
@@ -148,7 +145,7 @@ void Odometry::setVelocityFilterTime(double seconds) {
 }
 
 void Odometry::calculateAbsoluteDisplacement() {
-	//count accumulative encoder value
+	/* count accumulative encoder value */
 	for (int i = 0; i < num_wheels; i++) {
 		for (int k = 0; k < 2; k++) {
 			double delta = Utils::clipAngle(curr_encoder[i][k] - prev_encoder[i][k]);
@@ -172,8 +169,8 @@ void Odometry::calculateRobotVelocitySimple(double& dt) {
 		double wr = -Utils::clipAngle(curr_encoder[i][1] - prev_encoder[i][1]) / dt;
 		double theta = Utils::clipAngle(curr_encoder[i][2] - wheel_configs[i].a);
 
-		// pivot velocity in wheel frame: rolling speed along the heading, and
-		// caster offset times the rotation of the wheel unit normal to it
+		/* pivot velocity in wheel frame: rolling speed along the heading, and
+		 * caster offset times the rotation of the wheel unit normal to it */
 		double cx = 0.5 * r_w * (wl + wr);
 		double cy = r_w * (wr - wl) * s_w / d_w;
 		vx[i] = (cx * cos(theta)) - (cy * sin(theta));
@@ -191,11 +188,13 @@ void Odometry::calculateRobotVelocityWeighted() {
 
 	for (int i = 0; i < num_wheels; i++) {
 		double wl, wr, wp;
-		// signed: a drive clock that went back (restart) counts as too large
+
+		/* signed: a drive clock that went back (restart) counts as too large */
 		double delta_ts = (static_cast<int64_t>(curr_ts[i] - prev_ts[i])) * 0.000000001;
 		if((delta_ts <= 0.0) || (delta_ts > 0.1))
 		{
-			// delta time too large, or zero, to calculate velocities from encoder position, use drive velocities
+			/* delta time too large, or zero, to calculate velocities from
+			 * encoder position, use drive velocities */
 			wl = curr_enc_vel[i][0];
 			wr = -curr_enc_vel[i][1];
 			wp = curr_enc_vel[i][2];
@@ -203,9 +202,10 @@ void Odometry::calculateRobotVelocityWeighted() {
 				prev_encoder[i] = curr_encoder[i];
 				prev_ts[i] = curr_ts[i];
 			}
-			// else the drive sent the same sample again (the drives aren't
-			// synchronised to the master's cycle): keep the previous one, so
-			// the next difference spans the whole interval
+
+			/* else the drive sent the same sample again (the drives aren't
+			 * synchronised to the master's cycle): keep the previous one, so
+			 * the next difference spans the whole interval */
 		}
 		else
 		{
@@ -221,19 +221,15 @@ void Odometry::calculateRobotVelocityWeighted() {
 		double sin_theta = sin(theta);
 		double cos_theta = cos(theta);
 
-		// calculate velocity components in wheel frame
+		/* calculate velocity components in wheel frame */
 		double cx = 0.5 * (0.5 * wheel_configs[i].model.diameter) * (wl + wr);
 		double cy = wp * wheel_configs[i].model.casteroffset;
 
-		// transform to robot frame at pivot position
+		/* transform to robot frame at pivot position */
 		rx[i] = (cx * cos_theta) - (cy * sin_theta);
 		ry[i] = (cx * sin_theta) + (cy * cos_theta);
 	}
 
-	// The pose is integrated over the time since the last update (dt), not
-	// over one drive's timestamp interval: with an update every EtherCAT
-	// cycle a drive's interval can span two cycles after a repeated sample,
-	// and the motion would be counted twice.
 	odom_vel = calculatePlatformVelocity(rx, ry, true);
 }
 
@@ -242,8 +238,8 @@ std::vector<double> Odometry::calculatePlatformVelocity(const std::vector<double
 	if (num_wheels == 0)
 		return vel;
 
-	// The mean of the pivot velocities is the velocity of the centroid of the
-	// pivot positions, which is only the robot center for a symmetric layout.
+	/* The mean of the pivot velocities is the velocity of the centroid of the
+	 * pivot positions, which is only the robot center for a symmetric layout. */
 	double x_c = 0.0, y_c = 0.0, vx_c = 0.0, vy_c = 0.0;
 	for (int i = 0; i < num_wheels; i++) {
 		x_c += wheel_configs[i].x;
@@ -261,12 +257,12 @@ std::vector<double> Odometry::calculatePlatformVelocity(const std::vector<double
 	double w_sum = 0.0;
 	int w_count = 0;
 	for (int i = 0; i < num_wheels; i++) {
-		// substract centroid velocity from wheel velocity.
-		// use reminder to calculate robot angular velocity.
+		/* substract centroid velocity from wheel velocity. use reminder to
+		 * calculate robot angular velocity. */
 		double rx = vx[i] - vx_c;
 		double ry = vy[i] - vy_c;
 
-		// distance from wheel pivot position to the centroid
+		/* distance from wheel pivot position to the centroid */
 		double px = wheel_configs[i].x - x_c;
 		double py = wheel_configs[i].y - y_c;
 		double d = sqrt((px * px) + (py * py));
@@ -274,16 +270,8 @@ std::vector<double> Odometry::calculatePlatformVelocity(const std::vector<double
 		{
 			double cos_gamma = px / d;
 			double sin_gamma = py / d;
-			// Angular velocity equals the normal velocity component, from wheel pivot
-			// position to the centroid, divided by distance to the centroid.
-			// By not dividing directly by the distance, but doing this later for with sum of distances,
-			// the sensitivity for wheel positions close to the centroid are compensated.
-			//
-			//      v1   v2   v3   v4
-			//      -- + -- + -- + --
-			//      d1   d2   d3   d4                               v1 + v2 + v3 + v4
-			// va = ------------------ (standard solution)     va = ----------------- (weighted solution)
-			//          num_wheels                                     d1 + d2 + d3 + d4
+
+			/* velocity normal to the line from the pivot to the centroid */
 			double v = (ry * cos_gamma) - (rx * sin_gamma);
 			v_sum += v;
 			d_sum += d;
@@ -297,7 +285,7 @@ std::vector<double> Odometry::calculatePlatformVelocity(const std::vector<double
 		if (w_count > 0) vel[2] = w_sum / w_count;
 	}
 
-	// move the velocity from the centroid to the robot center: v = v_c - va x c
+	/* move the velocity from the centroid to the robot center: v = v_c - va x c */
 	vel[0] = vx_c + vel[2] * y_c;
 	vel[1] = vy_c - vel[2] * x_c;
 	return vel;
@@ -311,11 +299,11 @@ void Odometry::calculateRobotPoseArc(double dt) {
 		double circleRadius = fabs(vlin / odom_vel[2]);
 		double sign = (odom_vel[2] < 0) ? -1.0 : 1.0;
 
-		//displacement relative to direction of movement
+		/* displacement relative to direction of movement */
 		double dx_rel = circleRadius * sin (fabs(odom_vel[2]) * dt);
 		double dy_rel = sign * circleRadius * (1 - cos(fabs(odom_vel[2]) * dt));
 
-		//transform displacement to previous robot frame
+		/* transform displacement to previous robot frame */
 		dx = dx_rel * cos(direction) - dy_rel * sin(direction);
 		dy = dx_rel * sin(direction) + dy_rel * cos(direction);
 	}
@@ -324,7 +312,7 @@ void Odometry::calculateRobotPoseArc(double dt) {
 		dy = odom_vel[1] * dt;
 	}
 
-	//transform displacement to odom frame
+	/* transform displacement to odom frame */
 	odom_pose[0] += dx * cos(odom_pose[2]) - dy * sin(odom_pose[2]);
 	odom_pose[1] += dx * sin(odom_pose[2]) + dy * cos(odom_pose[2]);
 	odom_pose[2] = Utils::clipAngle(odom_pose[2] + odom_vel[2] * dt);
@@ -333,11 +321,13 @@ void Odometry::calculateRobotPoseArc(double dt) {
 void Odometry::calculateRobotPoseMidpoint(double dt) {
 	double dx = odom_vel[0] * dt;
 	double dy = odom_vel[1] * dt;
-	// simplify circle movement by line between last and current location
+
+	/* simplify circle movement by line between last and current location */
 	double a_average = Utils::clipAngle(odom_pose[2] + (0.5 * odom_vel[2] * dt));
 	double sin_a = sin(a_average);
 	double cos_a = cos(a_average);
-	// transform displacement to odom frame
+
+	/* transform displacement to odom frame */
 	odom_pose[0] += (dx * cos_a) - (dy * sin_a);
 	odom_pose[1] += (dx * sin_a) + (dy * cos_a);
 	odom_pose[2] = Utils::clipAngle(odom_pose[2] + (odom_vel[2] * dt));
@@ -375,4 +365,4 @@ double Odometry::getAbsEncDisplacement() {
 	return abs_displacement;
 }
 
-} //namespace kelo
+} /* namespace kelo */

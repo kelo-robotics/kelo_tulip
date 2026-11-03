@@ -51,4 +51,4 @@ EtherCATModule::EtherCATModule() {
 EtherCATModule::~EtherCATModule() {
 }
 
-} //namespace kelo
+} /* namespace kelo */

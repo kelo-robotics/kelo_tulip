@@ -49,38 +49,52 @@
 
 namespace kelo {
 
-//! Base class for ROS interface of a module.
-//! This class should create a new EtherCATModule and configure it.
-//! The created module will then be passed on to the EtherCAT master,
-//! while this ROS module can provide external access via ROS.
-
+/**
+ * @brief: Base class for ROS interface of a module. This class should create a
+ * new EtherCATModule and configure it. The created module will then be passed
+ * on to the EtherCAT master, while this ROS module can provide external access
+ * via ROS.
+ */
 class EtherCATModuleROS {
 public:
-	//! Default constructor.
+	/**
+	 * @brief: Default constructor.
+	 */
 	EtherCATModuleROS();
-	
-	//! Default destructor.
+
+	/**
+	 * @brief: Default destructor.
+	 */
 	virtual ~EtherCATModuleROS();
 
-	//! Initialize this module, must be overridden.
-	//! Returns true if module could be successfully initialized.
+	/**
+	 * @brief: Initialize this module, must be overridden. Returns true if
+	 * module could be successfully initialized.
+	 */
 	virtual bool init(rclcpp::Node::SharedPtr nh, std::string configPrefix) = 0;
 
-	//! Function that is continously called by ROS main loop to publish or process data.
-	//! Returns true if module can continue to run.
+	/**
+	 * @brief: Function that is continuously called by the ROS main loop to
+	 * publish or process data. Returns true if module can continue to run.
+	 */
 	virtual bool step();
 
-	//! Return the type of this module as string.
+	/**
+	 * @brief: Return the type of this module as string.
+	 */
 	virtual std::string getType() = 0;
 
-	//! Return internal EtherCAT module, must be overridden.
+	/**
+	 * @brief: Return internal EtherCAT module, must be overridden.
+	 */
 	virtual EtherCATModule* getEtherCATModule() = 0;
 
 protected:
-	//! Global NodeHandle, by default set in init() function.
+	/**
+	 * @brief: Global NodeHandle, by default set in init() function.
+	 */
 	std::shared_ptr<rclcpp::Node> nh;
 };
 
-} // namespace kelp
-
-#endif // ETHERCATMODULEROS_H
+} /* namespace kelo */
+#endif /* ETHERCATMODULEROS_H */

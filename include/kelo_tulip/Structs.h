@@ -49,11 +49,9 @@
 #include <string>
 #include <iostream>
 
-namespace kelo
-{
+namespace kelo {
 
     /* ---------------------------------------------------------------------- */
-
     struct Point2D
     {
         float x, y;
@@ -68,7 +66,6 @@ namespace kelo
     };
 
     /* ---------------------------------------------------------------------- */
-
     struct Attitude2D
     {
         float x, y, a;
@@ -84,7 +81,6 @@ namespace kelo
     };
 
     /* ---------------------------------------------------------------------- */
-
     struct Attitude3D
     {
         float x, y, z;
@@ -106,21 +102,19 @@ namespace kelo
     };
 
     /* ---------------------------------------------------------------------- */
-
     struct WheelParamVelocity
     {
-        Point2D pivot_position;             // pivot location relative to vehicle centre
-        float   pivot_offset;               // pivot offset relative to vehicle direction of travel
-        Point2D relative_position_l;        // location of left wheel relative to pivot
-        Point2D relative_position_r;        // location of right wheel relative to pivot
-        float   linear_to_angular_velocity; // scaling m/s to rad/s
-        float   angular_to_linear_velocity; // scaling rad/s to m/s
-        float   max_linear_velocity;        // maximum velocity of wheel
-        float   max_pivot_error;            // maximum pivot error of smart wheel used for error correction
-        float   pivot_kp;                   // proportional gain for pivot position controller
-        float   wheel_diameter;             // wheel diameter
-        bool reverse_velocity;              // wheel rotation direction
-
+        Point2D pivot_position; /* pivot location relative to vehicle centre */
+        float   pivot_offset; /* pivot offset relative to vehicle direction of travel */
+        Point2D relative_position_l; /* location of left wheel relative to pivot */
+        Point2D relative_position_r; /* location of right wheel relative to pivot */
+        float   linear_to_angular_velocity; /* scaling m/s to rad/s */
+        float   angular_to_linear_velocity; /* scaling rad/s to m/s */
+        float   max_linear_velocity; /* maximum velocity of wheel */
+        float   max_pivot_error; /* maximum pivot error of smart wheel used for error correction */
+        float   pivot_kp; /* proportional gain for pivot position controller */
+        float   wheel_diameter; /* wheel diameter */
+        bool reverse_velocity; /* wheel rotation direction */
         friend std::ostream& operator << (std::ostream &out, const WheelParamVelocity& wp)
         {
             out << "<" << std::endl
@@ -140,7 +134,5 @@ namespace kelo
     };
 
     /* ---------------------------------------------------------------------- */
-
 } /* namespace kelo */
-
 #endif /* STRUCTS_H */

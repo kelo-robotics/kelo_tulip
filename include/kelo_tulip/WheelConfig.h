@@ -59,6 +59,5 @@ struct WheelConfig {
 	bool reverseVelocity;
 };
 
-} // namespace kelp
-
-#endif // WHEELCONFIG_H
+} /* namespace kelo */
+#endif /* WHEELCONFIG_H */

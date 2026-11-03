@@ -45,8 +45,7 @@
 #include <kelo_tulip/Utils.h>
 #include <iostream>
 
-namespace kelo
-{
+namespace kelo {
 
     std::atomic<Utils::Clock::Source> Utils::Clock::source{nullptr};
 

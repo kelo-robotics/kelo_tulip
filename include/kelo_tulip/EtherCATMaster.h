@@ -45,7 +45,7 @@
 #ifndef KELOTULIP_ETHERCATMASTER_H_
 #define KELOTULIP_ETHERCATMASTER_H_
 
-// SOEM headers use anonymous structs (valid C11, a compiler extension in C++)
+/* SOEM headers use anonymous structs (valid C11, a compiler extension in C++) */
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wpedantic"
 extern "C" {
@@ -81,20 +81,34 @@ public:
 	void reconnectSlave(int slave);
 	bool reinitializeEthercat();
 	bool needsReinit();
-	
+
 	bool hasWkcError();
 	void resetErrorFlags();
-	//! SCHED_FIFO priority of the cyclic EtherCAT thread (1-99), applied when
-	//! the thread starts; 0 keeps the default policy. Default 40.
+
+	/**
+	 * @brief: SCHED_FIFO priority of the cyclic EtherCAT thread (1-99), applied
+	 * when the thread starts; 0 keeps the default policy. Default 40. Above the
+	 * ROS thread and ordinary processes, so they cannot delay the 1 ms cycle.
+	 * Needs CAP_SYS_NICE (setcap at install, USE_SETCAP) or an rtprio limit;
+	 * without it the thread keeps the default policy, with a warning.
+	 */
 	void setThreadPriority(int priority);
 
 protected:
-	//! Opens the network interface for SOEM (ecx_init on `device`). A
-	//! simulation overrides this to attach a simulated segment to the port.
+	/**
+	 * @brief: Opens the network interface for SOEM (ecx_init on `device`). A
+	 * simulation overrides this to attach a simulated segment to the port.
+	 */
 	virtual bool openNic();
 
-	//! Stops and joins the EtherCAT and check threads.
+	/**
+	 * @brief: Stops and joins the EtherCAT and check threads.
+	 */
 	void stopThreads();
+
+	/**
+	 * @brief: Applies setThreadPriority() to the running EtherCAT thread.
+	 */
 	void applyThreadPriority();
 
 	void ethercatHandler();
@@ -135,7 +149,7 @@ protected:
 	volatile bool ethercatWkcError;
 	volatile bool flagReconnectSlave;
 
-	std::atomic<bool> reinitializeFlag;	// set by the check thread, read by the main thread
+	std::atomic<bool> reinitializeFlag; /* set by the check thread, read by the main thread */
 	int maxReinitializationAttempt;
 	std::vector<EtherCATModule*> modules;
 
@@ -143,6 +157,5 @@ private:
 	EtherCATMaster(const EtherCATMaster&);
 };
 
-} //namespace kelo
-
-#endif //KELOTULIP_ETHERCATMASTER
+} /* namespace kelo */
+#endif /* KELOTULIP_ETHERCATMASTER */

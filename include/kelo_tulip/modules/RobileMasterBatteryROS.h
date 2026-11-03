@@ -54,13 +54,12 @@
 #include <std_msgs/msg/float32.hpp>
 #include <std_msgs/msg/float64_multi_array.hpp>
 
-using std::placeholders::_1;
-
 namespace kelo {
 
-//! ROS interface for RobileMasterBattery
-//! Currently only provides two topics, for shutdown and to get battery voltage.
-
+/**
+ * @brief: ROS interface for RobileMasterBattery. Currently only provides two
+ * topics, for shutdown and to get battery voltage.
+ */
 class RobileMasterBatteryROS : public EtherCATModuleROS {
 public:
 	RobileMasterBatteryROS();
@@ -73,7 +72,7 @@ public:
 	virtual std::string getType();
 
 	virtual EtherCATModule* getEtherCATModule();
-	
+
 protected:
 	void callbackResetError(const std_msgs::msg::Empty::SharedPtr msg) const;
 	void callbackShutdown(const std_msgs::msg::Int32::SharedPtr msg) const;
@@ -83,7 +82,7 @@ protected:
 	void publishEthercatInput();
 
 	RobileMasterBattery* battery;
-	
+
 	rclcpp::Publisher<std_msgs::msg::Float32>::SharedPtr batteryPublisher;
 	rclcpp::Publisher<std_msgs::msg::Float64MultiArray>::SharedPtr processDataInputPublisher;
 	rclcpp::Subscription<std_msgs::msg::Empty>::SharedPtr resetErrorSubscriber;
@@ -94,6 +93,5 @@ protected:
 	std::string topicPrefix;
 };
 
-} // namespace kelp
-
-#endif // MODULES_ROBILEMASTERBATTERYROS_H
+} /* namespace kelo */
+#endif /* MODULES_ROBILEMASTERBATTERYROS_H */
