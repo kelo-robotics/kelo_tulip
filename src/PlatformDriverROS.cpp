@@ -69,7 +69,8 @@ PlatformDriverROS::~PlatformDriverROS() {
 
 	if (odom_broadcaster)
 		odom_broadcaster.reset();
-		//delete odom_broadcaster;
+
+		/* delete odom_broadcaster; */
 }
 
 bool PlatformDriverROS::init(rclcpp::Node::SharedPtr nh, std::string /*configPrefix*/) {
@@ -80,9 +81,10 @@ bool PlatformDriverROS::init(rclcpp::Node::SharedPtr nh, std::string /*configPre
 	nh->declare_parameter("odometry.velocity_calculation_method", "weighted");
 	nh->declare_parameter("odometry.pose_integration_method", "midpoint");
 	nh->declare_parameter("control.method", "pivot_steer");
-	nh->declare_parameter("control.cmd_vel_timeout", 0.5);	// [s] stop without new commands, 0: off
-	nh->declare_parameter("control.null_space_gain", 0.3);	// [(m/s) per currentlimit per s], 0: off
-	nh->declare_parameter("control.standstill_hold_gain", 1.0);	// [1/s] odometry position hold at standstill
+	nh->declare_parameter("control.cmd_vel_timeout", 0.5); /* [s] stop without new commands, 0: off */
+	nh->declare_parameter("control.null_space_gain", 0.3); /* [(m/s) per currentlimit per s], 0: off */
+	nh->declare_parameter("control.standstill_hold_gain", 1.0); /* [1/s] odometry position hold at standstill */
+	nh->declare_parameter("control.pivot_steer_release", 90.0); /* [deg] pivot error releasing no speed any more */
 	nh->declare_parameter("control.limits.vel.max.x", 1.0);
 	nh->declare_parameter("control.limits.vel.max.y", 1.0);
 	nh->declare_parameter("control.limits.vel.max.a", 1.0);
@@ -107,7 +109,7 @@ bool PlatformDriverROS::init(rclcpp::Node::SharedPtr nh, std::string /*configPre
 	}
 	nWheels = num_wheels.as_int();
 
-	// num_wheels is declared with default 0, so a missing entry ends up here
+	/* num_wheels is declared with default 0, so a missing entry ends up here */
 	if (nWheels <= 0) {
 		RCLCPP_ERROR(nh->get_logger(), "Missing or invalid number of wheels in config file");
 		return false;
@@ -120,25 +122,26 @@ bool PlatformDriverROS::init(rclcpp::Node::SharedPtr nh, std::string /*configPre
 	data.errorTimestamp = false;
 	wheelData.resize(nWheels, data);
 
-	// read all wheel configs
+	/* read all wheel configs */
 	readWheelModels();
 	readWheelConfig();
 
 	driver = createDriver();
 
-	// set odometry calculation methods:
+	/* set odometry calculation methods: */
 	rclcpp::Parameter method;
 	if (nh->get_parameter("odometry.velocity_calculation_method", method))
 		driver->setOdometryVelocityCalculationMethod(method.as_string());
 	if (nh->get_parameter("odometry.pose_integration_method", method))
 		driver->setOdometryPoseIntegrationMethod(method.as_string());
-	// odometry runs every EtherCAT cycle; the published velocity is averaged
-	// over one publish period (the ROS loop), against noise and aliasing
+
+	/* odometry runs every EtherCAT cycle; the published velocity is averaged
+	 * over one publish period (the ROS loop), against noise and aliasing */
 	rclcpp::Parameter loopRate;
 	if (nh->get_parameter("ros_loop_rate", loopRate) && loopRate.as_double() > 0.0)
 		driver->setOdometryVelocityFilterTime(1.0 / loopRate.as_double());
 
-	// set driver control parameters
+	/* set driver control parameters */
 	rclcpp::Parameter x;
 	if (nh->get_parameter("control.method", method))
 		driver->setControlMethod(method.as_string());
@@ -146,6 +149,7 @@ bool PlatformDriverROS::init(rclcpp::Node::SharedPtr nh, std::string /*configPre
 	driver->setCommandTimeout(nh->get_parameter("control.cmd_vel_timeout").as_double());
 	driver->setNullSpaceGain(nh->get_parameter("control.null_space_gain").as_double());
 	driver->setStandstillHoldGain(nh->get_parameter("control.standstill_hold_gain").as_double());
+	driver->setAlignmentRelease(nh->get_parameter("control.pivot_steer_release").as_double() * M_PI / 180.0);
 	if (nh->get_parameter("control.limits.vel.max.x", x))
 		driver->setMaxVelX(fabs(x.as_double()));
 	if (nh->get_parameter("control.limits.vel.max.y", x))
@@ -195,7 +199,8 @@ bool PlatformDriverROS::init(rclcpp::Node::SharedPtr nh, std::string /*configPre
 
 	odomPublisher = nh->create_publisher<nav_msgs::msg::Odometry>("/odom", 10);
 	odomInitializedPublisher = nh->create_publisher<std_msgs::msg::Empty>("/odom_initialized", 10);
-//	timestampPublisher = nh->create_publisher<std_msgs::msg::UInt64MultiArray>("timestamp", 10);
+
+	/* timestampPublisher = nh->create_publisher<std_msgs::msg::UInt64MultiArray>("timestamp", 10); */
 	imuPublisher = nh->create_publisher<sensor_msgs::msg::Imu>("~/imu", 10);
 	processDataInputPublisher = nh->create_publisher<kelo_tulip::msg::KeloDrivesInput>("~/wheels_input", 10);
 	batteryPublisher = nh->create_publisher<std_msgs::msg::Float32>("~/battery", 10);
@@ -205,7 +210,7 @@ bool PlatformDriverROS::init(rclcpp::Node::SharedPtr nh, std::string /*configPre
 	cmdVelSubscriber = nh->create_subscription<geometry_msgs::msg::Twist>("/cmd_vel", 5, std::bind(&PlatformDriverROS::cmdVelCallback, this, std::placeholders::_1));
 	resetSubscriber = nh->create_subscription<std_msgs::msg::Empty>("~/reset", 1, std::bind(&PlatformDriverROS::resetCallback, this, std::placeholders::_1));
 	enableSubscriber = nh->create_subscription<std_msgs::msg::Int32MultiArray>("~/wheels_enable", 10, std::bind(&PlatformDriverROS::enableCallback, this, std::placeholders::_1));
-	
+
 	odom_broadcaster = std::make_unique<tf2_ros::TransformBroadcaster>(*nh);
 
 	return true;
@@ -214,16 +219,16 @@ bool PlatformDriverROS::init(rclcpp::Node::SharedPtr nh, std::string /*configPre
 bool PlatformDriverROS::step() {
 	checkAndPublishSmartWheelStatus();
 
-	//publish the odometry (updated every EtherCAT cycle by the driver)
+	/* publish the odometry (updated every EtherCAT cycle by the driver) */
 	publishOdometry();
 
-	//broadcast odom-base_link transform
+	/* broadcast odom-base_link transform */
 	geometry_msgs::msg::TransformStamped odom_trans;
 	createOdomToBaseLinkTransform(odom_trans);
 	odom_broadcaster->sendTransform(odom_trans);
-	
+
 /*
-		//publish smartwheel values
+		publish smartwheel values
 		std_msgs::msg::float64_multi_array processDataValues;
 		for (unsigned int i = 0; i < wheelConfigs.size(); i++) {
 			addToWheelDataMsg(processDataValues, driver->getWheelData(i));
@@ -233,11 +238,10 @@ bool PlatformDriverROS::step() {
 		}
 		valuesPublisher->publish(processDataValues);
 */
-
 	publishProcessDataInput();
 	publishBattery();
 
-	//publish IMU data
+	/* publish IMU data */
 	publishIMU();
 
 	return true;
@@ -298,7 +302,8 @@ void PlatformDriverROS::readWheelConfig() {
 		nh->declare_parameter(groupName + ".x", 0.0);
 		nh->declare_parameter(groupName + ".y", 0.0);
 		nh->declare_parameter(groupName + ".a", 0.0);
-		// accepts true/false and the older 1/0 notation
+
+		/* accepts true/false and the older 1/0 notation */
 		rcl_interfaces::msg::ParameterDescriptor reverseDescriptor;
 		reverseDescriptor.description = "true/1: motor 1 drives the right wheel, mounted mirrored (default)";
 		reverseDescriptor.dynamic_typing = true;
@@ -329,7 +334,7 @@ void PlatformDriverROS::readWheelConfig() {
 		if (!ok)
 			RCLCPP_WARN(nh->get_logger(), "Missing config value for wheel %d", i);
 
-		// copy complete model data if provided
+		/* copy complete model data if provided */
 		rclcpp::Parameter model;
 		if (nh->get_parameter(groupName + ".model", model)) {
 			if (wheelModels.count(model.as_string()) > 0) {
@@ -344,17 +349,18 @@ void PlatformDriverROS::readWheelConfig() {
 
 void PlatformDriverROS::checkAndPublishSmartWheelStatus() {
 	int status = driver->getDriverStatus();
-	// int state = (status & 0x000000ff);
+
+	/* int state = (status & 0x000000ff); */
 	int error = (status & 0xffffff00);
-		
+
 	std_msgs::msg::Int32 statusMsg;
 	statusMsg.data = status;
 	statusPublisher->publish(statusMsg);
 
 	std_msgs::msg::Int32 errorMsg;
 	if (error) {
-		// TODO correct
-		//stop navigation and start debug mode. Robot can only be moved with joystick
+		/* TODO correct stop navigation and start debug mode. Robot can only be
+		 * moved with joystick */
 		debugMode = true;
 		errorMsg.data = status;
 		errorPublisher->publish(errorMsg);
@@ -377,7 +383,8 @@ void PlatformDriverROS::publishOdometry() {
 	nav_msgs::msg::Odometry odom;
 
 	odom.header.stamp = nh->get_clock()->now();
-	//odom.header.seq = sequence_id++;
+
+	/* odom.header.seq = sequence_id++; */
 	odom.header.frame_id = "odom";
 	odom.child_frame_id = "base_link";
 	odom.pose.covariance[0] = 1e-3;
@@ -483,16 +490,16 @@ void PlatformDriverROS::publishBattery() {
 
 void PlatformDriverROS::publishIMU() {
 	for (unsigned int i=0; i<wheelConfigs.size(); i++) {
-		// TODO : need to add wheel number to IMU data to prevent confusion
-		// txpdo1_t* swData = driver->getWheelProcessData(i);
-		// sensor_msgs::Imu imu;
-		// imu.angular_velocity.x = swData->gyro_x;
-		// imu.angular_velocity.y = swData->gyro_y;
-		// imu.angular_velocity.z = swData->gyro_z;
-		// imu.linear_acceleration.x = swData->accel_x;
-		// imu.linear_acceleration.y = swData->accel_y;
-		// imu.linear_acceleration.z = swData->accel_z;
-		// imuPublisher.publish(imu);
+		/* TODO: add the wheel number to the IMU data to prevent confusion */
+		/* txpdo1_t* swData = driver->getWheelProcessData(i); */
+		/* sensor_msgs::Imu imu; */
+		/* imu.angular_velocity.x = swData->gyro_x; */
+		/* imu.angular_velocity.y = swData->gyro_y; */
+		/* imu.angular_velocity.z = swData->gyro_z; */
+		/* imu.linear_acceleration.x = swData->accel_x; */
+		/* imu.linear_acceleration.y = swData->accel_y; */
+		/* imu.linear_acceleration.z = swData->accel_z; */
+		/* imuPublisher.publish(imu); */
 	}
 }
 
@@ -535,13 +542,13 @@ void PlatformDriverROS::joyCallbackImpl(const sensor_msgs::msg::Joy::SharedPtr j
 }
 
 void PlatformDriverROS::cmdVelCallback(const geometry_msgs::msg::Twist::SharedPtr msg) const {
-	//if (!useJoy && !debugMode)
+	/* if (!useJoy && !debugMode) */
 	if (!useJoy)
 		driver->setTargetVelocity(msg->linear.x, msg->linear.y, msg->angular.z);
 }
 
 void PlatformDriverROS::resetCallback(const std_msgs::msg::Empty::SharedPtr /*msg*/) const {
-	// only error flags are resetted so far
+	/* only error flags are resetted so far */
 	RCLCPP_INFO(nh->get_logger(), "Reset error flags.");
 	driver->resetErrorFlags();
 }
@@ -550,5 +557,4 @@ void PlatformDriverROS::enableCallback(const std_msgs::msg::Int32MultiArray::Sha
 	driver->setWheelsEnable(msg->data);
 }
 
-
-} //namespace kelo
+} /* namespace kelo */

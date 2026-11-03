@@ -17,6 +17,12 @@ platform_driver:
       # fraction of each wheel model's currentlimit, so one value fits KD105
       # (A), KD108 and KD165 (per unit). Default 0.3, tuned in simulation (KD108).
       null_space_gain: 0.3
+      # pivot_steer: pivot error at which a wheel unit releases no platform
+      # speed any more [deg], 1 .. 90. At 90 the platform drives the share of
+      # the command every unit can roll, cos(error); below that it is held back
+      # harder while the units turn, which costs speed whenever the direction
+      # changes. Only used by control.method pivot_steer.
+      pivot_steer_release: 90.0
       limits:
         vel:
           max:

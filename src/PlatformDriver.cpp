@@ -44,7 +44,7 @@
 #include "kelo_tulip/PlatformDriver.h"
 #include <iostream>
 
-// SOEM headers use anonymous structs (valid C11, a compiler extension in C++)
+/* SOEM headers use anonymous structs (valid C11, a compiler extension in C++) */
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wpedantic"
 extern "C" {
@@ -66,14 +66,14 @@ PlatformDriver::PlatformDriver(const std::vector<WheelConfig>& wheelConfigs, con
 	: wheelConfigs(wheelConfigs)
 	, wheelData(wheelData)
 {
-	if (wheelConfigs.size() != wheelData.size()) { // should not happen
+	if (wheelConfigs.size() != wheelData.size()) { /* should not happen */
 		std::cout << "Error: wheel data structs have inconsistent size\n";
 	}
 
 	nWheels = wheelConfigs.size();
 	wheelEnabled.resize(nWheels, true);
-	
-	// status variables
+
+	/* status variables */
 	state = DRIVER_STATE_INIT;
 	statusError = false;
 	timestampError = false;
@@ -82,7 +82,7 @@ PlatformDriver::PlatformDriver(const std::vector<WheelConfig>& wheelConfigs, con
 	stepCount = 0;
 
 	wheelsetpointmin = 0.01;
-	encCalibrationTolerance = 20.0; // about 1 m of driving on a KD105
+	encCalibrationTolerance = 20.0; /* about 1 m of driving on a KD105 */
 	absEncoderTravel1.resize(nWheels, 0.0);
 	absEncoderTravel2.resize(nWheels, 0.0);
 
@@ -99,13 +99,15 @@ PlatformDriver::PlatformDriver(const std::vector<WheelConfig>& wheelConfigs, con
 	velocityPlatformController.initialise(wheelConfigs);
 	odometry.initialize(wheelConfigs);
 
-	//recovery behavior
+	/* recovery behavior */
 	wheelRecoveryEnabled = true;
 	wheelState.resize(nWheels, WHEEL_NORMAL_OPERATION);
 	recoveryAttempt.resize(nWheels, 0);
-	// start the timers now, not at the clock epoch: otherwise the attempt
-	// counter is reset right at the first recovery, and a wheel that is already
-	// in error when the driver becomes active skips the tLatchErrorStatus debounce
+
+	/* start the timers now, not at the clock epoch: otherwise the attempt
+	 * counter is reset right at the first recovery, and a wheel that is already
+	 * in error when the driver becomes active skips the tLatchErrorStatus
+	 * debounce */
 	Utils::Clock::time_point now = Utils::Clock::now();
 	lastWheelStateEntry.resize(nWheels, now);
 	lastRecoveryAttempt.resize(nWheels, now);
@@ -115,11 +117,11 @@ PlatformDriver::PlatformDriver(const std::vector<WheelConfig>& wheelConfigs, con
 	odomVelocity.assign(nWheels, std::vector<double>(3, 0.0));
 	odomTs.assign(nWheels, 0);
 	maxRecoveryAttempts = 10;
-	tRecoveryDisable = 10.0; //milliseconds
-	tRecoveryReenable = 1.0; //milliseconds
-	tRecoveryRetry = 100.0; //milliseconds
-	tRecoveryCounterReset = 30000.0; //milliseconds
-	tLatchErrorStatus = 10.0; //milliseconds
+	tRecoveryDisable = 10.0; /* milliseconds */
+	tRecoveryReenable = 1.0; /* milliseconds */
+	tRecoveryRetry = 100.0; /* milliseconds */
+	tRecoveryCounterReset = 30000.0; /* milliseconds */
+	tLatchErrorStatus = 10.0; /* milliseconds */
 }
 
 PlatformDriver::~PlatformDriver() {
@@ -141,7 +143,7 @@ bool PlatformDriver::initEtherCAT(ec_slavet* ecx_slaves, int ecx_slavecount) {
 	for (unsigned int i = 0; i < wheelConfigs.size(); i++) {
 		int slave = wheelConfigs[i].ethercatNumber;
 		std::cout << "Wheel #" << i << " is slave #" << slave << std::endl; 
-		if (slave > ecx_slavecount) { // slaves start index 1
+		if (slave > ecx_slavecount) { /* slaves start index 1 */
 			std::cout << "Found only " << ecx_slavecount << " EtherCAT slaves, but config requires at least " << slave << std::endl; 
 			return false;
 		}
@@ -161,7 +163,8 @@ bool PlatformDriver::step() {
 	for (int i = 0; i < nWheels; i++)
 		processData[i] = *getWheelProcessData(i);
 
-	// accumulate how far each hub wheel has turned, for the unreferenced wheel check
+	/* accumulate how far each hub wheel has turned, for the unreferenced wheel
+	 * check */
 	if (stepCount > 1) {
 		for (int i = 0; i < nWheels; i++) {
 			absEncoderTravel1[i] += fabs(Utils::clipAngle(processData[i].encoder_1 - lastProcessData[i].encoder_1));
@@ -169,14 +172,11 @@ bool PlatformDriver::step() {
 		}
 	}
 
-	// TODO check if should take timestamp differently, or from each wheel separately
+	/* TODO check if should take timestamp differently, or from each wheel
+	 * separately */
 	if (nWheels > 0)
-		current_ts = processData[0].sensor_ts; // TODO: atleast use firstWheel
-
-	// The timestamp check runs here, once per period, so reading the status
-	// has no side effect (a second getDriverStatus() call in the same period
-	// used to report a timestamp error). A reset re-syncs the timestamps and
-	// restarts the period.
+		current_ts = processData[0].sensor_ts; /* TODO: atleast use firstWheel */
+	/* the timestamp check runs here, once per period */
 	Utils::Clock::time_point now = Utils::Clock::now();
 	updateOdometry();
 
@@ -208,7 +208,7 @@ bool PlatformDriver::step() {
 	return true;
 }
 
-// in state init: wait and don't move until all wheels are enabled
+/* in state init: wait and don't move until all wheels are enabled */
 bool PlatformDriver::stepInit() {
 	doStop();
 
@@ -253,7 +253,8 @@ bool PlatformDriver::stepActive() {
 }
 
 bool PlatformDriver::stepError() {
-	// could check some condition if error has been resolved and change to ready state
+	/* could check some condition if error has been resolved and change to ready
+	 * state */
 	doStop();
 	return true;
 }
@@ -263,13 +264,13 @@ void PlatformDriver::reconnectSlave(int slave) {
 }
 
 txpdo1_t* PlatformDriver::getWheelProcessData(unsigned int wheel) {
-	// TODO: thread synchronization
+	/* TODO: thread synchronization */
 	int slave = wheelConfigs[wheel].ethercatNumber;
 	return (txpdo1_t*) ecx_slaves[slave].inputs;
 }
 
 void PlatformDriver::setWheelProcessData(unsigned int wheel, rxpdo1_t* data) {
-	// TODO: thread synchronization
+	/* TODO: thread synchronization */
 	int slave = wheelConfigs[wheel].ethercatNumber;
 	rxpdo1_t* ecData = (rxpdo1_t*) ecx_slaves[slave].outputs;
 	*ecData = *data;
@@ -293,8 +294,8 @@ bool PlatformDriver::hasWheelStatusError(unsigned int wheel) {
 	int status1 = processData[wheel].status1;
 	int status2 = processData[wheel].status2;
 
-	//return (status1 != STATUS1a && status1 != STATUS1b && status1 != STATUS1disabled) || (status2 != STATUS2);
-	// an unreferenced wheel (status2 != STATUS2) is only an error once both of its hub wheels have turned enough
+	/* return (status1 != STATUS1a && status1 != STATUS1b && status1 != STATUS1disabled) || (status2 != STATUS2);
+	 * an unreferenced wheel (status2 != STATUS2) is only an error once both of its hub wheels have turned enough */
 	return (status1 != STATUS1a && status1 != STATUS1b && status1 != STATUS1disabled) ||
 			(status2 != STATUS2 && absEncoderTravel1[wheel] > encCalibrationTolerance &&
 			 absEncoderTravel2[wheel] > encCalibrationTolerance);
@@ -311,7 +312,7 @@ void PlatformDriver::updateStatusError() {
 			}
 		}
 
-		// during recovery the wheel is disabled on purpose
+		/* during recovery the wheel is disabled on purpose */
 		bool inRecovery = wheelState[i] == WHEEL_STATUS_RECOVERY_SENDING_DISABLE ||
 				wheelState[i] == WHEEL_STATUS_RECOVERY_SENDING_ENABLE ||
 				wheelState[i] == WHEEL_STATUS_RECOVERY_WAITIING_FOR_NORMAL_OPERATION;
@@ -346,15 +347,11 @@ void PlatformDriver::resetErrorFlags() {
 	statusError = false;
 	timestampError = false;
 
-	// timestamps and failed wheels are reset by the EtherCAT thread, see step()
+	/* timestamps and failed wheels are reset by the EtherCAT thread, see step() */
 	wheelResetRequested = true;
 }
 
-// A reset is the operator's way to retry a wheel that has used up its recovery
-// attempts. The wheel goes through the enable step of the recovery sequence,
-// so it is only counted as healthy again once it reports enabled. Statuses are
-// cleared here, in the EtherCAT thread, because a wheel that is still disabled
-// in this cycle would otherwise latch the status error again right away.
+/* Retries the wheels in WHEEL_FAILURE, see resetErrorFlags(). */
 void PlatformDriver::resetFailedWheels() {
 	Utils::Clock::time_point now = Utils::Clock::now();
 	for (int i = 0; i < nWheels; i++) {
@@ -374,7 +371,7 @@ void PlatformDriver::setWheelsEnable(std::vector<int> values) {
 		std::cout << "Number of wheels do not match. Ignoring enable command" << std::endl;
 		return;
 	}
-	
+
 	for (int i = 0; i < (int)wheelEnabled.size(); i++) {
 		if (values[i] == 1)
 			wheelEnabled[i] = true;
@@ -411,7 +408,7 @@ int PlatformDriver::checkSmartwheelTimestamp() {
 
 		swOK = swOK & !error;
 	}
-	
+
 	int result = 4;
 	if (swOK) {
 		result = 2;
@@ -433,11 +430,11 @@ void PlatformDriver::SetState(int wheel, uint16_t state) {
 }
 
 void PlatformDriver::doStop() {
-	// not active: whatever the wheels compensated no longer applies
+	/* not active: whatever the wheels compensated no longer applies */
 	velocityPlatformController.resetNullSpaceCorrection();
 
 	rxpdo1_t rxdata;
-	rxdata.timestamp = current_ts + 100 * 1000; // TODO
+	rxdata.timestamp = current_ts + 100 * 1000; /* TODO */
 	rxdata.setpoint1 = 0;
 	rxdata.setpoint2 = 0;
 
@@ -446,7 +443,7 @@ void PlatformDriver::doStop() {
 			rxdata.command1 = COM1_ENABLE1 | COM1_ENABLE2 | COM1_MODE_VELOCITY;
 		else
 			rxdata.command1 = COM1_MODE_VELOCITY;
-		
+
 		rxdata.command2 = COM2_UNUSED;
 		rxdata.limit1_p = wheelConfigs[i].model.standbycurrent;
 		rxdata.limit1_n = -wheelConfigs[i].model.standbycurrent;
@@ -460,11 +457,12 @@ void PlatformDriver::doStop() {
 void PlatformDriver::doControl() {
 	/* initialise struct to be sent to wheels */
 	rxpdo1_t rxdata;
-	rxdata.timestamp = current_ts + 100 * 1000; // TODO
+	rxdata.timestamp = current_ts + 100 * 1000; /* TODO */
 	rxdata.setpoint1 = 0;
 	rxdata.setpoint2 = 0;
 
-	// update desired velocity of platform, based on target velocity and velocity ramps
+	/* update desired velocity of platform, based on target velocity and
+	 * velocity ramps */
 	checkCommandTimeout();
 
 	/* pivot_steer: hold the speed until the units point the right way */
@@ -475,10 +473,8 @@ void PlatformDriver::doControl() {
 
 	velocityPlatformController.calculatePlatformRampedVelocities();
 
-	/* wheel target velocities and measured currents, left/right wheel, positive = forward.
-	 * The currents as a fraction of the model's currentlimit: the drives
-	 * report KD105 in A, KD108/KD165 in per unit, and the null-space gain is
-	 * meant to act alike on all of them */
+	/* wheel target velocities and measured currents, left/right wheel, positive
+	 * = forward, the currents per currentlimit of the model */
 	for (int i = 0; i < nWheels; i++) {
 		txpdo1_t* wheel_data = getWheelProcessData(i);
 		velocityPlatformController.calculateWheelTargetVelocity(i, pivot[i], targetL[i], targetR[i]);
@@ -495,13 +491,7 @@ void PlatformDriver::doControl() {
 	/* let the wheels give way to each other instead of fighting */
 	velocityPlatformController.applyNullSpaceCorrection(pivot, currentL, currentR, odometry.getOdometryPose(), targetL, targetR);
 
-	/* At standstill the motors are stalled: no back-EMF and no cooling air, so
-	 * every amp is heat. With the full current window the velocity loops hold
-	 * whatever stress driving left between the wheels (units stopped at
-	 * different angles, tyre wear) for as long as the platform stands. The
-	 * standby window, as in INIT/READY, bounds that; a wheel under more stress
-	 * gives way until it is below the limit. Blended with the standstill
-	 * weight, so the window narrows smoothly as the platform stops. */
+	/* the current window narrows to the standby value as the platform stops */
 	double standstill = velocityPlatformController.getStandstillWeight();
 
 	for (int i = 0; i < nWheels; i++) {
@@ -567,7 +557,7 @@ void PlatformDriver::doWheelCheckAndRecovery(unsigned int wheel) {
 					recoveryAttempt[wheel]++;
 					if(recoveryAttempt[wheel] <= maxRecoveryAttempts) {
 						std::cout << "Start wheel " << wheel << " recovery" << std::endl;
-						wheelState[wheel] = WHEEL_STATUS_RECOVERY_SENDING_DISABLE; // state in next cycle
+						wheelState[wheel] = WHEEL_STATUS_RECOVERY_SENDING_DISABLE; /* state in next cycle */
 						lastWheelStateEntry[wheel] = now;
 						lastRecoveryAttempt[wheel] = now;
 					} else {
@@ -580,10 +570,9 @@ void PlatformDriver::doWheelCheckAndRecovery(unsigned int wheel) {
 				lastNormalStatus[wheel] = now;
 			}
 
-			/*
-			 * Reset the number of attempts after a certain duration of normal operation.
-			 * This is a form of error escalation.
-			 */
+			/* after long enough normal operation the attempts are forgotten,
+			 * which makes the recovery escalate only within one spell of
+			 * trouble */
 			if(tLastRecoveryMs > tRecoveryCounterReset) {
 				if (recoveryAttempt[wheel] > 0) {
 					std::cout << "Wheel " << wheel << " recovery attempts are reset to 0." << std::endl;
@@ -593,7 +582,7 @@ void PlatformDriver::doWheelCheckAndRecovery(unsigned int wheel) {
 			break;
 
 		case WHEEL_FAILURE:
-			//stop trying to re-enable the wheel
+			/* stop trying to re-enable the wheel */
 			wheelEnabled[wheel] = false;
 			break;
 
@@ -635,11 +624,6 @@ void PlatformDriver::doWheelCheckAndRecovery(unsigned int wheel) {
 	}
 }
 
-// Called by step() every EtherCAT cycle, from the process data step() copied
-// at the start of the cycle (so control and odometry see the same sample).
-// Integrating every cycle instead of every ROS loop (20 ms) halves the
-// odometry error in kelo_sim (figure 8: 10 -> 5 mm, reversal 15 -> 7 mm):
-// the wheel dynamics are in the 20 ms range.
 void PlatformDriver::updateOdometry() {
 	for (int i = 0; i < nWheels; i++) {
 		const txpdo1_t& swData = processData[i];
@@ -702,14 +686,19 @@ double PlatformDriver::getInternalCurrentNorm() {
 	return velocityPlatformController.getInternalCurrentNorm();
 }
 
+void PlatformDriver::setAlignmentRelease(double radians) {
+	velocityPlatformController.setAlignmentRelease(radians);
+}
+
+double PlatformDriver::getAlignment() {
+	return velocityPlatformController.getAlignment();
+}
+
 void PlatformDriver::setCommandTimeout(double seconds) {
 	commandTimeout = seconds;
 }
 
-// Without fresh velocity commands (cmd_vel or joypad) the platform must not
-// keep driving on the last one, e.g. when the commanding node died or the
-// network dropped. The target goes to zero, so the platform stops along its
-// deceleration ramps. A new command resumes motion.
+/* The command watchdog, see setCommandTimeout(). */
 void PlatformDriver::checkCommandTimeout() {
 	double timeout = commandTimeout;
 	Utils::Clock::rep last = lastCommand;
@@ -793,4 +782,4 @@ void PlatformDriver::setMaxDecA(double x) {
 	velocityPlatformController.setMaxDecA(x);
 }
 
-} //namespace kelo
+} /* namespace kelo */
