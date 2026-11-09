@@ -148,25 +148,10 @@ platform_driver:
       standstill_hold_gain: 1.0 
       
       limits:
-        vel:
-          max:
-            x: 1.2
-            y: 1.2
-            a: 1.2
-          min:
-            x: -1.2
-            y: -1.2
-            a: -1.2
-        acc:
-          max:
-            x: 0.5
-            y: 0.5
-            a: 0.5
-        dec:
-          max:
-            x: -1.0
-            y: -1.0
-            a: -1.0
+        vel_max: [1.0, 1.0, 1.0]
+        vel_min: [-1.0, -1.0, -1.0]
+        acc_max: [0.5, 0.5, 0.5]
+        dec_max: [1.0, 1.0, 1.0]
 ```
 ##### Method
 
@@ -190,20 +175,38 @@ Here are adjustable parameters for the null space correction:
 
 The velocity and acceleration limits of the controller can be set by using these parameters:
 
-| Parameter   | Description                                          | Unit  |
-| ----------- | ---------------------------------------------------- | ----- |
-| `vel.max.x` | Maximum linear velocity in the positive x direction  | m/s   |
-| `vel.max.y` | Maximum linear velocity in the positive y direction  | m/s   |
-| `vel.max.a` | Maximum angular velocity in the positive direction about the z-axis | rad/s |
-| `vel.min.x` | Maximum linear velocity in the negative x direction  | m/s   |
-| `vel.min.y` | Maximum linear velocity in the negative y direction  | m/s   |
-| `vel.min.a` | Maximum angular velocity in the negative direction about the z-axis | rad/s |
-| `acc.max.x` | Maximum linear acceleration along the x-axis         | m/s^2 |
-| `acc.max.y` | Maximum linear acceleration along the y-axis         | m/s^2 |
-| `acc.max.a` | Maximum angular acceleration about the z-axis        | rad/s^2 |
-| `dec.max.x` | Maximum linear deceleration along the x-axis         | m/s^2 |
-| `dec.max.y` | Maximum linear deceleration along the y-axis         | m/s^2 |
-| `dec.max.a` | Maximum angular deceleration about the z-axis        | rad/s^2 |
+| Parameter | Format | Description                                          | Unit  |
+| --------- | ------ | ---------------------------------------------------- | ----- |
+| `vel_max` | `[vx, vy, va]` | Velocity limits in the positive `[x, y, yaw]` directions (positive values) | `[m/s, m/s, rad/s]`   |
+| `vel_min` | `[vx, vy, va]` | Velocity limits in the negative `[x, y, yaw]` directions (negative values)  | `[m/s, m/s, rad/s]`   |
+| `acc_max` | `[ax, ay, aa]` | Maximum acceleration along `[x, y, yaw]` (positive values) | `[m/s^2, m/s^2, rad/s^2]` |
+| `dec_max` | `[dx, dy, da]` | Maximum deceleration (braking) along the `[x, y, yaw]` axes (positive values)  | `[m/s^2, m/s^2, rad/s^2]`  |
+
+##### Legacy platform limits
+
+The legacy velocity and acceleration limits remain fully supported to ensure backward compatibility for existing deployments,
+though they have been superseded by the `control.limits.*` configuration above.
+
+```
+platform_driver:
+  ros__parameters:
+    vlin_max: 1.0
+    va_max: 1.0
+    vlin_acc_max: 0.5
+    va_acc_max: 0.5
+    vlin_dec_max: 1.0
+    va_dec_max: 1.0
+```
+
+| Parameter | Description                      | Unit  |
+| --------- | -------------------------------- | ----- |
+| `vlin_max` | Maximum linear velocity | m/s   |
+| `va_max` |  Maximum yaw velocity  | rad/s |
+| `vlin_acc_max` | Maximum linear acceleration | m/s^2 |
+| `va_acc_max` | Maximum yaw acceleration | rad/s^2  |
+| `vlin_dec_max` | Maximum linear deceleration | m/s^2 |
+| `va_dec_max` | Maximum yaw deceleration (braking) | rad/s^2  |
+
 
 #### Odometry calculation methods (optional)
 
