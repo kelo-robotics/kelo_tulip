@@ -229,14 +229,19 @@ int ecx_EOEgetIp(ecx_contextt *context, uint16 slave, uint8 port, eoe_param_t * 
             {
                wkc = -EOE_RESULT_UNSUPPORTED_FRAME_TYPE;
             }
+            else if (eoedatasize < EOE_PARAM_OFFSET)
+            {
+               /* response too short for the parameter flags */
+               wkc = -EC_ERR_TYPE_EOE_INVALID_RX_DATA;
+            }
             else
             {
-               /* The EoE frame will include "empty" IP/DNS entries,  makes 
+               /* The EoE frame will include "empty" IP/DNS entries,  makes
                 * wireshark happy. Specification say they are optional, TwinCAT 
                 * include empty entries.
                 */
                flags = aEOEp->data[0];
-               if (flags & EOE_PARAM_MAC_INCLUDE)
+               if ((flags & EOE_PARAM_MAC_INCLUDE) && ((data_offset + EOE_ETHADDR_LENGTH) <= eoedatasize))
                {
                   memcpy(ipparam->mac.addr, 
                      &aEOEp->data[data_offset], 
@@ -244,28 +249,28 @@ int ecx_EOEgetIp(ecx_contextt *context, uint16 slave, uint8 port, eoe_param_t * 
                   ipparam->mac_set = 1;
                }
                data_offset += EOE_ETHADDR_LENGTH;
-               if (flags & EOE_PARAM_IP_INCLUDE)
+               if ((flags & EOE_PARAM_IP_INCLUDE) && ((data_offset + 4) <= eoedatasize))
                {
                   EOE_ip_byte_to_uint32(&aEOEp->data[data_offset],
                      &ipparam->ip);
                   ipparam->ip_set = 1;
                }
                data_offset += 4;
-               if (flags & EOE_PARAM_SUBNET_IP_INCLUDE)
+               if ((flags & EOE_PARAM_SUBNET_IP_INCLUDE) && ((data_offset + 4) <= eoedatasize))
                {
                   EOE_ip_byte_to_uint32(&aEOEp->data[data_offset],
                      &ipparam->subnet);
                   ipparam->subnet_set = 1;
                }
                data_offset += 4;
-               if (flags & EOE_PARAM_DEFAULT_GATEWAY_INCLUDE)
+               if ((flags & EOE_PARAM_DEFAULT_GATEWAY_INCLUDE) && ((data_offset + 4) <= eoedatasize))
                {
                   EOE_ip_byte_to_uint32(&aEOEp->data[data_offset],
                      &ipparam->default_gateway);
                   ipparam->default_gateway_set = 1;
                }
                data_offset += 4;
-               if (flags & EOE_PARAM_DNS_IP_INCLUDE)
+               if ((flags & EOE_PARAM_DNS_IP_INCLUDE) && ((data_offset + 4) <= eoedatasize))
                {
                   EOE_ip_byte_to_uint32(&aEOEp->data[data_offset],
                      &ipparam->dns_ip);
@@ -275,17 +280,24 @@ int ecx_EOEgetIp(ecx_contextt *context, uint16 slave, uint8 port, eoe_param_t * 
                if (flags & EOE_PARAM_DNS_NAME_INCLUDE)
                {
                   uint16_t dns_len;
-                  if ((eoedatasize - data_offset) < EOE_DNS_NAME_LENGTH)
+                  if (data_offset >= eoedatasize)
+                  {
+                     dns_len = 0;
+                  }
+                  else if ((eoedatasize - data_offset) < EOE_DNS_NAME_LENGTH)
                   {
                      dns_len = (eoedatasize - data_offset);
                   }
                   else
                   {
                      dns_len = EOE_DNS_NAME_LENGTH;
-                  }     
-                  /* Assume ZERO terminated string */
-                  memcpy(ipparam->dns_name, &aEOEp->data[data_offset], dns_len);
-                  ipparam->dns_name_set = 1;
+                  }
+                  if (dns_len > 0)
+                  {
+                     /* Assume ZERO terminated string */
+                     memcpy(ipparam->dns_name, &aEOEp->data[data_offset], dns_len);
+                     ipparam->dns_name_set = 1;
+                  }
                }
                data_offset += EOE_DNS_NAME_LENGTH;
                /* Something os not correct, flag the error */
@@ -336,7 +348,13 @@ int ecx_EOEsend(ecx_contextt *context, uint16 slave, uint8 port, int psize, void
    EOEp->mbxheader.address = htoes(0x0000);
    EOEp->mbxheader.priority = 0x00;
    /* data section=mailbox size - 6 mbx - 4 EoEh */
-   maxdata = context->slavelist[slave].mbx_l - 0x0A; 
+   maxdata = context->slavelist[slave].mbx_l - 0x0A;
+   /* Sanity check size of slave mailbox, need room for one 32 octet block */
+   if ((context->slavelist[slave].mbx_l > EC_MAXMBX) || (maxdata < 32))
+   {
+      /* This slave does not have a suitable mailbox */
+      return 0;
+   }
    txframesize = psize;
    txfragmentno = 0;
    txframeoffset = 0;
@@ -497,7 +515,16 @@ int ecx_EOErecv(ecx_contextt *context, uint16 slave, uint8 port, int * psize, vo
             /* Remove timestamp */
             if (EOE_HDR_TIME_APPEND_GET(frameinfo1))
             {
-               rxframeoffset -= 4;
+               if (rxframeoffset >= 4)
+               {
+                  rxframeoffset -= 4;
+               }
+               else
+               {
+                  wkc = -EC_ERR_TYPE_EOE_INVALID_RX_DATA;
+                  /* Exit here*/
+                  break;
+               }
             }
             NotLast = FALSE;
             *psize = rxframeoffset;
@@ -621,7 +648,20 @@ int ecx_EOEreadfragment(
          /* Remove timestamp */
          if (EOE_HDR_TIME_APPEND_GET(frameinfo1))
          {
-            *rxframeoffset -= 4;
+            if (*rxframeoffset >= 4)
+            {
+               *rxframeoffset -= 4;
+            }
+            else
+            {
+               /* timestamp flag set but not enough data */
+               *rxfragmentno = 0;
+               *rxframesize = 0;
+               *rxframeoffset = 0;
+               *rxframeno = 0;
+               wkc = -EC_ERR_TYPE_EOE_INVALID_RX_DATA;
+               return wkc;
+            }
          }
          *psize = *rxframeoffset;
          *rxfragmentno = 0;

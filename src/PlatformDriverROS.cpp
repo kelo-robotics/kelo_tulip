@@ -46,24 +46,33 @@
 
 namespace kelo {
 
+/* Parameter declaration helper, used only here. */
+namespace {
+
+	/* ParameterDescriptor::dynamic_typing exists from Galactic on, together
+	 * with static parameter types; Foxy types no parameter statically, so there
+	 * is nothing to relax there. */
+	template<typename D> auto allowAnyType(D& descriptor, int) -> decltype(descriptor.dynamic_typing, void())
+	{
+		descriptor.dynamic_typing = true;
+	}
+
+	template<typename D> void allowAnyType(D&, long) {}
+
+} /* anonymous namespace */
+
 PlatformDriverROS::PlatformDriverROS()
 	: driver(NULL)
 	, odom_broadcaster(nullptr)
 {
 	nWheels = 0;
-
 	useJoy = false;
 	debugMode = false;
 	activeByJoypad = false;
-
-	joyVlinMax = 1.0;
-	joyVaMax = 1.0;
+	joyVelMax.resize(3);
+	joyVelMin.resize(3);
 	joyScale = 1.0;
 	prev_axes.resize(6, 0.0);
-
-	odomx = 0;
-	odomy = 0;
-	odoma = 0;
 }
 
 PlatformDriverROS::~PlatformDriverROS() {
@@ -72,35 +81,34 @@ PlatformDriverROS::~PlatformDriverROS() {
 
 	if (odom_broadcaster)
 		odom_broadcaster.reset();
-		//delete odom_broadcaster;
+
+		/* delete odom_broadcaster; */
 }
 
-bool PlatformDriverROS::init(rclcpp::Node::SharedPtr nh, std::string configPrefix) {
+bool PlatformDriverROS::init(rclcpp::Node::SharedPtr nh, std::string /*configPrefix*/) {
 	this->nh = nh;
-	
 	nh->declare_parameter("num_wheels", 0);
-	nh->declare_parameter("vlin_max", 1.0);
-	nh->declare_parameter("va_max", 1.0);
-	nh->declare_parameter("vlin_acc_max", 0.5);
-	nh->declare_parameter("vlin_dec_max", 0.8); 
-	nh->declare_parameter("va_acc_max", 0.5); 
-	nh->declare_parameter("va_dec_max", 0.8);
-	nh->declare_parameter("angle_acc_max", 0.8);
-	nh->declare_parameter("joy_vlin_max", 1.0); 
-	nh->declare_parameter("joy_va_max", 1.0); 
-	nh->declare_parameter("joy_scale", 1.0);
 	nh->declare_parameter("active_by_joypad", false);
+	nh->declare_parameter("enable_wheel_recovery", true);
+	nh->declare_parameter("odometry.velocity_calculation_method", "weighted");
+	nh->declare_parameter("odometry.pose_integration_method", "midpoint");
+	nh->declare_parameter("control.method", "pivot_steer");
+	nh->declare_parameter("control.cmd_vel_timeout", 0.5); /* [s] stop without new commands, 0: off */
+	nh->declare_parameter("control.null_space_gain", 0.3); /* [(m/s) per currentlimit per s], 0: off */
+	nh->declare_parameter("control.standstill_hold_gain", 1.0); /* [1/s] odometry position hold at standstill */
+	nh->declare_parameter("control.pivot_steer_release", 90.0); /* [deg] pivot error releasing no speed any more */
 
 	rclcpp::Parameter num_wheels;
 	if (!nh->get_parameter("num_wheels", num_wheels)) {
 		RCLCPP_ERROR(nh->get_logger(), "Missing number of wheels in config file");
-		return -1;
+		return false;
 	}
 	nWheels = num_wheels.as_int();
 
-	if (nWheels < 0) {
-		RCLCPP_ERROR(nh->get_logger(), "Invalid number of wheels in config file");
-		return -1;
+	/* num_wheels is declared with default 0, so a missing entry ends up here */
+	if (nWheels <= 0) {
+		RCLCPP_ERROR(nh->get_logger(), "Missing or invalid number of wheels in config file");
+		return false;
 	}
 
 	wheelConfigs.resize(nWheels);
@@ -110,48 +118,44 @@ bool PlatformDriverROS::init(rclcpp::Node::SharedPtr nh, std::string configPrefi
 	data.errorTimestamp = false;
 	wheelData.resize(nWheels, data);
 
-	// read all wheel configs
+	/* read all wheel configs */
 	readWheelModels();
 	readWheelConfig();
 
 	driver = createDriver();
 
-	// set driver control parameters
-	rclcpp::Parameter x;
-	if (nh->get_parameter("vlin_max", x))
-		driver->setMaxvlin(x.as_double());
-	if (nh->get_parameter("va_max", x))
-		driver->setMaxva(x.as_double());
-	if (nh->get_parameter("vlin_acc_max", x))
-		driver->setMaxvlinacc(x.as_double());
-	if (nh->get_parameter("vlin_dec_max", x))
-		driver->setMaxvlindec(x.as_double());
-	if (nh->get_parameter("angle_acc_max", x))
-		driver->setMaxangleacc(x.as_double());
-	if (nh->get_parameter("va_acc_max", x))
-		driver->setMaxvaacc(x.as_double());
-	if (nh->get_parameter("va_dec_max", x))
-		driver->setMaxvadec(x.as_double());
+	/* set driver control parameters */
+	driver->setControlMethod(nh->get_parameter("control.method").as_string());
+	driver->setCommandTimeout(nh->get_parameter("control.cmd_vel_timeout").as_double());
+	driver->setNullSpaceGain(nh->get_parameter("control.null_space_gain").as_double());
+	driver->setStandstillHoldGain(nh->get_parameter("control.standstill_hold_gain").as_double());
+	driver->setAlignmentRelease(nh->get_parameter("control.pivot_steer_release").as_double() * M_PI / 180.0);
 
-	joyVlinMax = driver->getMaxvlin();
-	joyVaMax = driver->getMaxva();
-	if (nh->get_parameter("joy_vlin_max", x))
-		joyVlinMax = x.as_double();
-	if (nh->get_parameter("joy_va_max", x))
-		joyVaMax = x.as_double();
-	if (nh->get_parameter("joy_scale", x))
-		if (x.as_double() > 0 && x.as_double() <= 1.0)
-			joyScale = x.as_double();
+	/* set odometry calculation parameters */
+	driver->setOdometryVelocityCalculationMethod(nh->get_parameter("odometry.velocity_calculation_method").as_string());
+	driver->setOdometryPoseIntegrationMethod(nh->get_parameter("odometry.pose_integration_method").as_string());
+	
+	/* odometry runs every EtherCAT cycle; the published velocity is averaged
+	 * over one publish period (the ROS loop), against noise and aliasing */
+	rclcpp::Parameter loopRate;
+	if (nh->get_parameter("ros_loop_rate", loopRate) && loopRate.as_double() > 0.0)
+		driver->setOdometryVelocityFilterTime(1.0 / loopRate.as_double());
 
-	rclcpp::Parameter b;
-	if (nh->get_parameter("active_by_joypad", b))
-		activeByJoypad = b.as_bool();
+	/* set platform velocity and acceleration limits */
+	readControlLimits();
+	readLegacyControlLimits();
+
+	activeByJoypad = nh->get_parameter("active_by_joypad").as_bool();
 	if (!activeByJoypad)
 		driver->setCanChangeActive();
-		
+
+	/* set wheel recovery flag */
+	driver->setWheelRecoveryEnabled(nh->get_parameter("enable_wheel_recovery").as_bool());
+
+	/* publishers and subscribers */
 	odomPublisher = nh->create_publisher<nav_msgs::msg::Odometry>("/odom", 10);
 	odomInitializedPublisher = nh->create_publisher<std_msgs::msg::Empty>("/odom_initialized", 10);
-//	timestampPublisher = nh->create_publisher<std_msgs::msg::UInt64MultiArray>("timestamp", 10);
+	/* timestampPublisher = nh->create_publisher<std_msgs::msg::UInt64MultiArray>("timestamp", 10); */
 	imuPublisher = nh->create_publisher<sensor_msgs::msg::Imu>("~/imu", 10);
 	processDataInputPublisher = nh->create_publisher<kelo_tulip::msg::KeloDrivesInput>("~/wheels_input", 10);
 	batteryPublisher = nh->create_publisher<std_msgs::msg::Float32>("~/battery", 10);
@@ -159,53 +163,29 @@ bool PlatformDriverROS::init(rclcpp::Node::SharedPtr nh, std::string configPrefi
 	statusPublisher = nh->create_publisher<std_msgs::msg::Int32>("~/status", 10);
 	joySubscriber = nh->create_subscription<sensor_msgs::msg::Joy>("/joy", 5, std::bind(&PlatformDriverROS::joyCallback, this, std::placeholders::_1));
 	cmdVelSubscriber = nh->create_subscription<geometry_msgs::msg::Twist>("/cmd_vel", 5, std::bind(&PlatformDriverROS::cmdVelCallback, this, std::placeholders::_1));
-	resetSubscriber = nh->create_subscription<std_msgs::msg::Empty>("reset", 1, std::bind(&PlatformDriverROS::resetCallback, this, std::placeholders::_1));
-	enableSubscriber = nh->create_subscription<std_msgs::msg::Int32MultiArray>("wheels_enable", 10, std::bind(&PlatformDriverROS::enableCallback, this, std::placeholders::_1));
-	
-	odom_broadcaster = std::make_unique<tf2_ros::TransformBroadcaster>(nh);
-	
-	initializeEncoderValue();
-	
+	resetSubscriber = nh->create_subscription<std_msgs::msg::Empty>("~/reset", 1, std::bind(&PlatformDriverROS::resetCallback, this, std::placeholders::_1));
+	enableSubscriber = nh->create_subscription<std_msgs::msg::Int32MultiArray>("~/wheels_enable", 10, std::bind(&PlatformDriverROS::enableCallback, this, std::placeholders::_1));
+
+	odom_broadcaster = std::make_unique<tf2_ros::TransformBroadcaster>(*nh);
+
 	return true;
 }
 
 bool PlatformDriverROS::step() {
 	checkAndPublishSmartWheelStatus();
 
-	//calculate robot velocity
-	double vx, vy, va, displacement, dt;
-	//calculateRobotVelocity(vx, vy, va, displacement);
-	calculateRobotVelocity2(vx, vy, va, displacement, dt);
+	/* publish the odometry (updated every EtherCAT cycle by the driver) */
+	publishOdometry();
 
-	//calculate robot displacement and current pose
-	//calculateRobotPose(vx, vy, va);
-	calculateRobotPose2(vx, vy, va, dt);
-
-		
-	//publish the odometry
-	publishOdometry(vx, vy, va);
-
-	//broadcast odom-base_link transform
+	/* broadcast odom-base_link transform */
 	geometry_msgs::msg::TransformStamped odom_trans;
 	createOdomToBaseLinkTransform(odom_trans);
 	odom_broadcaster->sendTransform(odom_trans);
-	
-/*
-		//publish smartwheel values
-		std_msgs::msg::float64_multi_array processDataValues;
-		for (unsigned int i = 0; i < wheelConfigs.size(); i++) {
-			addToWheelDataMsg(processDataValues, driver->getWheelData(i));
-			addToProcessDataMsg(processDataValues, driver->getProcessData(wheelConfigs[i].ethercatNumber));
-			processDataValues.data.push_back(driver->getCurrentDrive());
-			processDataValues.data.push_back(driver->getThreadPhase());
-		}
-		valuesPublisher->publish(processDataValues);
-*/
 
 	publishProcessDataInput();
 	publishBattery();
 
-	//publish IMU data
+	/* publish IMU data */
 	publishIMU();
 
 	return true;
@@ -254,24 +234,6 @@ void PlatformDriverROS::readWheelModels() {
 		wm.standbycurrent = nh->get_parameter(prefix + "standbycurrent").as_double();
 		wheelModels[name] = wm;
 	}
-	
-	//XmlRpc::XmlRpcValue xmllist;
-	//nh.getParam("wheel_models", xmllist);
-	//for (XmlRpc::XmlRpcValue::iterator it = xmllist.begin(); it != xmllist.end(); ++it) {
-		//std::string name = it->first;
-		//std::string prefix = "wheel_models/" + name + "/";
-		//WheelModel wm;
-		//wm.name = name;
-		//nh.getParam(prefix + "active", wm.active);
-		//nh.getParam(prefix + "diameter", wm.diameter);
-		//nh.getParam(prefix + "width", wm.width);
-		//nh.getParam(prefix + "casteroffset", wm.casteroffset);
-		//nh.getParam(prefix + "wheeldistance", wm.wheeldistance);
-		//nh.getParam(prefix + "can_pivot", wm.canPivot);
-		//nh.getParam(prefix + "velocitylimit", wm.velocitylimit);
-		//nh.getParam(prefix + "currentlimit", wm.currentlimit);
-		//wheelModels[name] = wm;
-	//}
 }
 
 void PlatformDriverROS::readWheelConfig() {
@@ -280,18 +242,25 @@ void PlatformDriverROS::readWheelConfig() {
 		ssGroupName << "wheel" << i;
 		std::string groupName = ssGroupName.str();
 		nh->declare_parameter(groupName + ".ethercat_number", 0);
+		nh->declare_parameter(groupName + ".model", "KD105");
 		nh->declare_parameter(groupName + ".x", 0.0);
 		nh->declare_parameter(groupName + ".y", 0.0);
 		nh->declare_parameter(groupName + ".a", 0.0);
 		nh->declare_parameter(groupName + ".model", "KD100");
 
+		/* accepts true/false and the older 1/0 notation */
+		rcl_interfaces::msg::ParameterDescriptor reverseDescriptor;
+		reverseDescriptor.description = "true/1: motor 1 drives the right wheel, mounted mirrored (default)";
+		allowAnyType(reverseDescriptor, 0);
+		nh->declare_parameter(groupName + ".reverse_velocity", rclcpp::ParameterValue(true), reverseDescriptor);
+
 		kelo::WheelConfig config;
 		config.enable = true;
 		config.reverseVelocity = true;
 		rclcpp::Parameter ecatNr, wheelx, wheely, wheela;
-		bool ok =		
-		     nh->get_parameter(groupName + ".ethercat_number", ecatNr)
-		  && nh->get_parameter(groupName + ".x", wheelx)
+		bool ok =
+			   nh->get_parameter(groupName + ".ethercat_number", ecatNr)
+			&& nh->get_parameter(groupName + ".x", wheelx)
 			&& nh->get_parameter(groupName + ".y", wheely)
 			&& nh->get_parameter(groupName + ".a", wheela);
 		config.ethercatNumber = ecatNr.as_int();
@@ -299,47 +268,160 @@ void PlatformDriverROS::readWheelConfig() {
 		config.y = wheely.as_double();
 		config.a = wheela.as_double();
 
-		rclcpp::Parameter reverseVelocity;
-		if (nh->get_parameter(groupName + ".reverse_velocity", reverseVelocity))
+		rclcpp::Parameter reverseVelocity = nh->get_parameter(groupName + ".reverse_velocity");
+		if (reverseVelocity.get_type() == rclcpp::ParameterType::PARAMETER_BOOL)
+			config.reverseVelocity = reverseVelocity.as_bool();
+		else if (reverseVelocity.get_type() == rclcpp::ParameterType::PARAMETER_INTEGER)
 			config.reverseVelocity = (reverseVelocity.as_int() != 0);
+		else
+			RCLCPP_WARN(nh->get_logger(), "%s.reverse_velocity must be a bool or 0/1, using true", groupName.c_str());
 
 		if (!ok)
 			RCLCPP_WARN(nh->get_logger(), "Missing config value for wheel %d", i);
 
-		// copy complete model data if provided
+		/* copy complete model data if provided */
 		rclcpp::Parameter model;
 		if (nh->get_parameter(groupName + ".model", model)) {
 			if (wheelModels.count(model.as_string()) > 0) {
 				config.model = wheelModels[model.as_string()];
 			} else {
-				RCLCPP_WARN(nh->get_logger(), "Unknown wheel model: %s", model.value_to_string().c_str());
+				std::cout << "Unknown wheel model: " << model.value_to_string().c_str() << ". Using the default KD105 parameters" << std::endl;
 			}
 		}
-
-		// enable separate values for this wheel
-		rclcpp::Parameter x;
-		if (nh->get_parameter(groupName + ".wheel_distance", x))
-			config.model.wheeldistance = x.as_double();
-		if (nh->get_parameter(groupName + ".diameter", x))
-			config.model.diameter = x.as_double();
-
 		wheelConfigs[i] = config;
 	}
 }
 
+void PlatformDriverROS::readControlLimits() {
+	nh->declare_parameter<std::vector<double>>("control.limits.vel_max", {1.0, 1.0, 1.0});
+	nh->declare_parameter<std::vector<double>>("control.limits.vel_min", {-1.0, -1.0, -1.0});
+	nh->declare_parameter<std::vector<double>>("control.limits.acc_max", {0.5, 0.5, 0.5});
+	nh->declare_parameter<std::vector<double>>("control.limits.dec_max", {1.0, 1.0, 1.0});
+	nh->declare_parameter<std::vector<double>>("control.limits.joy_vel_max", {1.0, 1.0, 1.0});
+	nh->declare_parameter("control.limits.joy_scale", 1.0);
+
+	std::vector<float> limits;
+	if (getLimits("control.limits.vel_max", limits, LimitSign::Positive)) {
+		driver->setMaxVel(limits);
+		joyVelMax = limits;
+	} 
+	if (getLimits("control.limits.vel_min", limits, LimitSign::Negative)) {
+		driver->setMinVel(limits);
+		joyVelMin = limits;
+	}
+	if (getLimits("control.limits.acc_max", limits, LimitSign::Positive))
+		driver->setMaxAcc(limits);
+	if (getLimits("control.limits.dec_max", limits, LimitSign::Positive))
+		driver->setMaxDec(limits);
+}
+
+bool PlatformDriverROS::getLimits(std::string name, std::vector<float> &limits, LimitSign sign) {
+	std::vector<double> values;
+	if (!nh->get_parameter(name, values))
+		return false;
+
+	if (values.size() != 3) {
+		RCLCPP_ERROR(nh->get_logger(), "Parameter '%s' must contain exactly 3 elements.", name.c_str());
+		return false;
+	}
+
+	if (!limits.empty())
+		limits.clear();
+
+	for (double value : values) {
+		limits.push_back(sign == LimitSign::Positive ? std::fabs(value) : -std::fabs(value));
+	}
+	return true;
+}
+
+void PlatformDriverROS::readLegacyControlLimits() {
+	nh->declare_parameter<float>("vlin_max", 1.0);
+	nh->declare_parameter<float>("va_max", 1.0);
+	nh->declare_parameter<float>("vlin_acc_max", 0.5);
+	nh->declare_parameter<float>("va_acc_max", 0.5);
+	nh->declare_parameter<float>("vlin_dec_max", 1.0);
+	nh->declare_parameter<float>("va_dec_max", 1.0);
+
+	float vlin, va, vlin_acc, vlin_dec, va_acc, va_dec;
+	bool has_vlin = getLegacyOverride("vlin_max", vlin);
+	bool has_va = getLegacyOverride("va_max", va);
+	bool has_vlin_acc = getLegacyOverride("vlin_acc_max", vlin_acc);
+	bool has_va_acc = getLegacyOverride("va_acc_max", va_acc);
+	bool has_vlin_dec = getLegacyOverride("vlin_dec_max", vlin_dec);
+	bool has_va_dec = getLegacyOverride("va_dec_max", va_dec);
+
+	if (has_vlin || has_va) {
+		std::vector<float> max_vel = driver->getMaxVel();
+		std::vector<float> min_vel = driver->getMinVel();
+		if (has_vlin) {
+			max_vel[0] = vlin;
+			max_vel[1] = vlin;
+			min_vel[0] = -vlin;
+			min_vel[1] = -vlin;
+		}
+		if (has_va) {
+			max_vel[2] = va;
+			min_vel[2] = -va;
+		}
+		driver->setMaxVel(max_vel);
+		driver->setMinVel(min_vel);
+		joyVelMax = max_vel;
+		joyVelMin = min_vel;
+	}
+	if (has_vlin_acc || has_va_acc) {
+		std::vector<float> max_acc = driver->getMaxAcc();
+		if (has_vlin_acc) {
+			max_acc[0] = vlin_acc;
+			max_acc[1] = vlin_acc;
+		}
+		if (has_va_acc) {
+			max_acc[2] = va_acc;
+		}
+		driver->setMaxAcc(max_acc);
+	}
+	if (has_vlin_dec || has_va_dec) {
+		std::vector<float> max_dec = driver->getMaxDec();
+		if (has_vlin_dec) {
+			max_dec[0] = vlin_dec;
+			max_dec[1] = vlin_dec;
+		}
+		if (has_va_dec) {
+			max_dec[2] = va_dec;
+		}
+		driver->setMaxDec(max_dec);
+	}
+}
+
+bool PlatformDriverROS::getLegacyOverride(const std::string name, float& value) {
+	const std::map<std::string, rclcpp::ParameterValue>& overrides =
+		nh->get_node_parameters_interface()->get_parameter_overrides();
+
+	std::map<std::string, rclcpp::ParameterValue>::const_iterator it = overrides.find(name);
+	if (it != overrides.end() && it->second.get_type() == rclcpp::ParameterType::PARAMETER_DOUBLE) {
+		RCLCPP_WARN(
+			nh->get_logger(),
+			"Parameter '%s' is a legacy parameter and has been superseded by 'control.limits.*'.",
+			name.c_str());
+		value = fabs(it->second.get<float>());
+		return true;
+	}
+	return false;
+}
+
 void PlatformDriverROS::checkAndPublishSmartWheelStatus() {
 	int status = driver->getDriverStatus();
-	// int state = (status & 0x000000ff);
+
+	/* int state = (status & 0x000000ff); */
 	int error = (status & 0xffffff00);
-		
+
 	std_msgs::msg::Int32 statusMsg;
 	statusMsg.data = status;
 	statusPublisher->publish(statusMsg);
 
 	std_msgs::msg::Int32 errorMsg;
 	if (error) {
-		// TODO correct
-		//stop navigation and start debug mode. Robot can only be moved with joystick
+		/* TODO correct stop navigation and start debug mode. Robot can only be
+		 * moved with joystick */
 		debugMode = true;
 		errorMsg.data = status;
 		errorPublisher->publish(errorMsg);
@@ -353,239 +435,17 @@ void PlatformDriverROS::checkAndPublishSmartWheelStatus() {
 	}
 }
 
-double norm(double x) {
-	const double TWO_PI = 2.0 * M_PI;
-	while (x < -M_PI) {
-		x += TWO_PI;
-	}
-	while (x > M_PI) {
-		x -= TWO_PI;
-	}
+void PlatformDriverROS::publishOdometry() {
+	std::vector<double> odom_pose = driver->getOdometryPose();
+	std::vector<double> odom_vel = driver->getOdometryVelocity();
 
-	return x;
-}
-
-void PlatformDriverROS::initializeEncoderValue() {
-	prev_left_enc.resize(nWheels, 0);
-	prev_right_enc.resize(nWheels, 0);
-	prev_pivot_enc.resize(nWheels, 0);
-	prev_ts.resize(nWheels, 0);
-
-	for (int i=0; i<nWheels; i++) {
-		std::vector<double> encoderValueInit = driver->getEncoderValue(i);
-		prev_left_enc[i] = encoderValueInit[0];
-		prev_right_enc[i] = encoderValueInit[1];
-	}
-}
-
-void PlatformDriverROS::calculateRobotVelocity(double& vx, double& vy, double& va, double& displacement) {
-	double dt = 0.05;
-	
-	//initialize the variables
-	vx = 0;
-	vy = 0;
-	va = 0;
-	displacement = 0;
-	
-	for (int i = 0; i < nWheels; i++) {
-		double r_w = wheelConfigs[i].model.diameter / 2.0;
-		double d_w = wheelConfigs[i].model.wheeldistance;
-		double s_w = wheelConfigs[i].model.casteroffset;
-		double s_d_ratio = s_w / d_w;
-
-		txpdo1_t* swData = driver->getWheelProcessData(i);
-		std::vector<double> encoderValue = driver->getEncoderValue(i);
-		double wl = (encoderValue[0] - prev_left_enc[i]) / dt;
-		double wr = -(encoderValue[1] - prev_right_enc[i]) / dt;
-		displacement += 0.5 * wheelConfigs[i].model.diameter * (fabs(norm(encoderValue[0] - prev_left_enc[i])) + fabs(norm(encoderValue[1] - prev_right_enc[i])));
-		prev_left_enc[i] = encoderValue[0];
-		prev_right_enc[i] = encoderValue[1];
-		double theta = norm(swData->Pivot_position - wheelConfigs[i].a); // encoder_offset can be obtained from the yaml file or smartWheelDriver class
-
-		if (!wheelConfigs[i].reverseVelocity) {
-			vx += r_w * ((wl + wr) * cos(theta)); // + 2 * s_d_ratio * (wl - wr) * sin(theta));
-			vy += r_w * ((wl + wr) * sin(theta)); // - 2 * s_d_ratio * (wl - wr) * cos(theta));
-		} else {
-			vx -= r_w * ((wl + wr) * cos(theta)); // + 2 * s_d_ratio * (wl - wr) * sin(theta));
-			vy -= r_w * ((wl + wr) * sin(theta)); // - 2 * s_d_ratio * (wl - wr) * cos(theta));		
-		}
-		double wangle = atan2(wheelConfigs[i].y, wheelConfigs[i].x);
-		double d = sqrt(wheelConfigs[i].x * wheelConfigs[i].x + wheelConfigs[i].y * wheelConfigs[i].y);
-		if (!wheelConfigs[i].reverseVelocity) {
-			va += r_w * (2 * (wr - wl) * s_d_ratio * cos(theta - wangle) + (wr + wl) * sin(theta - wangle)) / d;
-		} else{
-			va += r_w * (2 * (wr - wl) * s_d_ratio * cos(theta - wangle) - (wr + wl) * sin(theta - wangle)) / d;
-		}			
-		//va += r_w * (wr + wl) * sin(theta - wangle) / d;
-		//va += 4*swData->gyro_y;
-	}
-	// averaging the wheel velocity
-	int nHubWheels = 2 * nWheels;
-	if (nWheels > 0) {
-		vx = vx / nHubWheels;
-		vy = vy / nHubWheels;
-		va = va / nHubWheels;
-	}
-}
-
-void PlatformDriverROS::calculateRobotPose(double vx, double vy, double va) {
-	double dt = 0.05;
-	double dx, dy;
-	
-	if (fabs(va) > 0.001) {
-		double vlin = sqrt(vx * vx + vy * vy);
-		double direction = atan2(vy, vx);
-		double circleRadius = fabs(vlin / va);
-		double sign = 1;
-		if (va < 0)
-			sign = -1;
-		//displacement relative to direction of movement
-		double dx_rel = circleRadius * sin (fabs(va) * dt);
-		double dy_rel = sign * circleRadius * (1 - cos(fabs(va) * dt));
-
-		//transform displacement to previous robot frame
-		dx = dx_rel * cos(direction) - dy_rel * sin(direction);
-		dy = dx_rel * sin(direction) + dy_rel * cos(direction);
-	}
-	else {
-		dx = vx * dt;
-		dy = vy * dt;
-	}
-	
-	//transform displacement to odom frame
-	odomx += dx * cos(odoma) - dy * sin(odoma);
-	odomy += dx * sin(odoma) + dy * cos(odoma);
-	odoma = norm(odoma + va * dt);
-}
-
-void PlatformDriverROS::calculateRobotVelocity2(double& vx, double& vy, double& va, double& displacement, double &dt) {
-	dt = 0.05; // Target delta time. Replaced by real delta from sensor timestamps, when available.
-	std::vector<double> rx;
-	rx.resize(nWheels, 0);
-	std::vector<double> ry;
-	ry.resize(nWheels, 0);
-	
-	//initialize the variables
-	vx = 0;
-	vy = 0;
-	va = 0;
-	displacement = 0;
-	
-	for (int i = 0; i < nWheels; i++) {
-		volatile txpdo1_t* swData = driver->getWheelProcessData(i);
-		uint64_t sensor_ts;
-		float encoder_1, encoder_2, encoder_pivot, velocity_1, velocity_2, velocity_pivot;
-		int repcnt = 3;
-		// read mutiple times if data has changed while reading
-		do
-		{
-			sensor_ts = swData->Loop_ts;
-			encoder_1 = swData->M1_position;
-			encoder_2 = swData->M2_position;
-			encoder_pivot = swData->Pivot_position;
-			velocity_1 = swData->M1_velocity;
-			velocity_2 = swData->M2_velocity;
-			velocity_pivot = swData->Pivot_velocity;
-		} while ((sensor_ts != swData->Loop_ts) && --repcnt);
-		double delta_ts = (sensor_ts - prev_ts[i]) * 0.000000001;
-		prev_ts[i] = sensor_ts;
-
-		double wl, wr, wp;
-		if((delta_ts <= 0.0) || (delta_ts > 0.1))
-		{
-			// delta time too large, or zero, to calculate velocities from encoder position, use drive velocities
-			wl = velocity_1;
-			wr = -velocity_2;
-			wp = velocity_pivot;
-		}
-		else
-		{
-			wl = norm(encoder_1 - prev_left_enc[i]) / delta_ts;
-			wr = -norm(encoder_2 - prev_right_enc[i]) / delta_ts;
-			wp = norm(encoder_pivot - prev_pivot_enc[i]) / delta_ts;
-			if(fabs(velocity_pivot) > 10 * M_PI) wp = velocity_pivot;
-			dt = delta_ts;
-		}
-		prev_left_enc[i] = encoder_1;
-		prev_right_enc[i] = encoder_2;
-		prev_pivot_enc[i] = encoder_pivot;
-		if (wheelConfigs[i].reverseVelocity) {
-			wl *= -1.0;
-			wr *= -1.0;
-		}
-		double theta = norm(encoder_pivot - wheelConfigs[i].a); // encoder_offset can be obtained from the yaml file or smartWheelDriver class
-		double sin_theta = sin(theta);
-		double cos_theta = cos(theta);
-		displacement = (wl + wr) * delta_ts; // for liveliness check
-
-		// calculate velocity components in wheel frame
-		double cx = 0.5 * (0.5 * wheelConfigs[i].model.diameter) * (wl + wr);
-		double cy = wp * wheelConfigs[i].model.casteroffset;
-
-		// transform to robot frame at pivot position
-		rx[i] = (cx * cos_theta) - (cy * sin_theta);
-		ry[i] = (cx * sin_theta) + (cy * cos_theta);
-		// sum cartesian velocities
-		vx += rx[i];
-		vy += ry[i];
-	}
-	// calcultate cartesian velocity of robot center from average of all wheel units
-	if (nWheels > 1) {
-		vx /= nWheels;
-		vy /= nWheels;
-	}
-
-	double d_sum = 0.0;
-	double v_sum = 0.0;
-	for (int i = 0; i < nWheels; i++) {
-		// substract cartesian robot velocity from wheel velocity.
-		// use reminder to calculate robot angular velocity.
-		rx[i] -= vx;
-		ry[i] -= vy;
-
-		// distance from wheel pivot position to robot center
-		double d = sqrt((wheelConfigs[i].x * wheelConfigs[i].x) + (wheelConfigs[i].y * wheelConfigs[i].y));
-		if(d > 0.0)
-		{
-			double cos_gamma = wheelConfigs[i].x / d;
-			double sin_gamma = wheelConfigs[i].y / d;
-			// Angular velocity around robot center equals the normal velocity component,
-			// from wheel pivot position to robot center, divided by distance to robot center.
-			// By not dividing directly by the distance, but doing this later for with sum of distances,
-			// the sensitivity for wheel positions close to the robot center are compensated. 
-			//
-			//      v1   v2   v3   v4
-			//      -- + -- + -- + --
-			//      d1   d2   d3   d4                               v1 + v2 + v3 + v4
-			// va = ------------------ (standard solution)     va = ----------------- (weighted solution)
-			//          nWheels                                     d1 + d2 + d3 + d4   
-			v_sum += (ry[i] * cos_gamma) - (rx[i] * sin_gamma);
-			d_sum += d; 
-		}
-	}
-	// calculate angular velocity of robot center from average of all wheel units
-	if(d_sum > 0.0) va = v_sum / d_sum;
-}
-
-void PlatformDriverROS::calculateRobotPose2(double vx, double vy, double va, double dt) {
-	double dx = vx * dt;
-	double dy = vy * dt;
-	// simplify circle movement by line between last and current location
-	double a_average = norm(odoma + (0.5 * va * dt));
-	double sin_a = sin(a_average);
-	double cos_a = cos(a_average);
-	// transform displacement to odom frame
-	odomx += (dx * cos_a) - (dy * sin_a);
-	odomy += (dx * sin_a) + (dy * cos_a);
-	odoma = norm(odoma + (va * dt));
-}
-
-void PlatformDriverROS::publishOdometry(double vx, double vy, double va) {
 	tf2::Quaternion odom_quat;
-	odom_quat.setRPY(0, 0, odoma);
+	odom_quat.setRPY(0, 0, odom_pose[2]);
 	nav_msgs::msg::Odometry odom;
+
 	odom.header.stamp = nh->get_clock()->now();
-	//odom.header.seq = sequence_id++;
+
+	/* odom.header.seq = sequence_id++; */
 	odom.header.frame_id = "odom";
 	odom.child_frame_id = "base_link";
 	odom.pose.covariance[0] = 1e-3;
@@ -602,24 +462,26 @@ void PlatformDriverROS::publishOdometry(double vx, double vy, double va) {
 	odom.twist.covariance[21] = 1e6;
 	odom.twist.covariance[28] = 1e6;
 	odom.twist.covariance[35] = 1e3;
-	odom.pose.pose.position.x = odomx;
-	odom.pose.pose.position.y = odomy;
+	odom.pose.pose.position.x = odom_pose[0];
+	odom.pose.pose.position.y = odom_pose[1];
 	odom.pose.pose.position.z = 0.0;
 	odom.pose.pose.orientation = tf2::toMsg(odom_quat);	
-	odom.twist.twist.linear.x = vx;
-	odom.twist.twist.linear.y = vy;
-	odom.twist.twist.angular.z = va;
+	odom.twist.twist.linear.x = odom_vel[0];
+	odom.twist.twist.linear.y = odom_vel[1];
+	odom.twist.twist.angular.z = odom_vel[2];
 	odomPublisher->publish(odom);
 }
-		
+
 void PlatformDriverROS::createOdomToBaseLinkTransform(geometry_msgs::msg::TransformStamped& odom_trans) {
+	std::vector<double> odom_pose = driver->getOdometryPose();
+
 	tf2::Quaternion odom_quat;
-	odom_quat.setRPY(0, 0, odoma);
+	odom_quat.setRPY(0, 0, odom_pose[2]);
 	odom_trans.header.stamp = nh->get_clock()->now();
 	odom_trans.header.frame_id = "odom";
 	odom_trans.child_frame_id = "base_link";
-	odom_trans.transform.translation.x = odomx;
-	odom_trans.transform.translation.y = odomy;
+	odom_trans.transform.translation.x = odom_pose[0];
+	odom_trans.transform.translation.y = odom_pose[1];
 	odom_trans.transform.translation.z = 0.0;
 	odom_trans.transform.rotation = tf2::toMsg(odom_quat);
 }
@@ -690,16 +552,16 @@ void PlatformDriverROS::publishBattery() {
 
 void PlatformDriverROS::publishIMU() {
 	for (unsigned int i=0; i<wheelConfigs.size(); i++) {
-		// TODO : need to add wheel number to IMU data to prevent confusion
-		// txpdo1_t* swData = driver->getWheelProcessData(i);
-		// sensor_msgs::Imu imu;
-		// imu.angular_velocity.x = swData->gyro_x;
-		// imu.angular_velocity.y = swData->gyro_y;
-		// imu.angular_velocity.z = swData->gyro_z;
-		// imu.linear_acceleration.x = swData->accel_x;
-		// imu.linear_acceleration.y = swData->accel_y;
-		// imu.linear_acceleration.z = swData->accel_z;
-		// imuPublisher.publish(imu);
+		/* TODO: add the wheel number to the IMU data to prevent confusion */
+		/* txpdo1_t* swData = driver->getWheelProcessData(i); */
+		/* sensor_msgs::Imu imu; */
+		/* imu.angular_velocity.x = swData->gyro_x; */
+		/* imu.angular_velocity.y = swData->gyro_y; */
+		/* imu.angular_velocity.z = swData->gyro_z; */
+		/* imu.linear_acceleration.x = swData->accel_x; */
+		/* imu.linear_acceleration.y = swData->accel_y; */
+		/* imu.linear_acceleration.z = swData->accel_z; */
+		/* imuPublisher.publish(imu); */
 	}
 }
 
@@ -715,10 +577,10 @@ void PlatformDriverROS::joyCallbackImpl(const sensor_msgs::msg::Joy::SharedPtr j
 			joyScale = joyScale * 2.0;
 			if (joyScale > 1.0)
 				joyScale = 1.0;
-			std::cout << "New joypad maxvel = " << joyScale * joyVlinMax << " m/s" << std::endl;
+			std::cout << "New joypad maxvel = " << joyScale * joyVelMax[0] << " " << joyScale * joyVelMax[1] << " " << joyScale * joyVelMax[2] << std::endl;
 		} else if (prev_axes[5] >= 0 && joy->axes[5] < -0.5 && joyScale > 0.001) {
 			joyScale = joyScale / 2.0;
-			std::cout << "New joypad maxvel = " << joyScale * joyVlinMax << " m/s" << std::endl;
+			std::cout << "New joypad maxvel = " << joyScale * joyVelMax[0] << " " << joyScale * joyVelMax[1] << " " << joyScale * joyVelMax[2] << std::endl;
 		}
 
 	} else {
@@ -729,7 +591,11 @@ void PlatformDriverROS::joyCallbackImpl(const sensor_msgs::msg::Joy::SharedPtr j
 	}
 
 	if (useJoy) {
-		driver->setTargetVelocity(joy->axes[1] * joyVlinMax * joyScale, joy->axes[0] * joyVlinMax * joyScale, joy->axes[2] * joyVaMax * joyScale);
+		float vx = joy->axes[1] * (joy->axes[1] >= 0.0f ? joyVelMax[0] : fabs(joyVelMin[0])) * joyScale;
+		float vy = joy->axes[0] * (joy->axes[0] >= 0.0f ? joyVelMax[1] : fabs(joyVelMin[1])) * joyScale;
+		float va = joy->axes[2] * (joy->axes[2] >= 0.0f ? joyVelMax[2] : fabs(joyVelMin[2])) * joyScale;
+		driver->setTargetVelocity(vx, vy, va);
+
 		if (activeByJoypad)
 			driver->setCanChangeActive();
 	}
@@ -742,13 +608,13 @@ void PlatformDriverROS::joyCallbackImpl(const sensor_msgs::msg::Joy::SharedPtr j
 }
 
 void PlatformDriverROS::cmdVelCallback(const geometry_msgs::msg::Twist::SharedPtr msg) const {
-	//if (!useJoy && !debugMode)
+	/* if (!useJoy && !debugMode) */
 	if (!useJoy)
 		driver->setTargetVelocity(msg->linear.x, msg->linear.y, msg->angular.z);
 }
 
-void PlatformDriverROS::resetCallback(const std_msgs::msg::Empty::SharedPtr msg) const {
-	// only error flags are resetted so far
+void PlatformDriverROS::resetCallback(const std_msgs::msg::Empty::SharedPtr /*msg*/) const {
+	/* only error flags are resetted so far */
 	RCLCPP_INFO(nh->get_logger(), "Reset error flags.");
 	driver->resetErrorFlags();
 }
@@ -757,5 +623,4 @@ void PlatformDriverROS::enableCallback(const std_msgs::msg::Int32MultiArray::Sha
 	driver->setWheelsEnable(msg->data);
 }
 
-
-} //namespace kelo
+} /* namespace kelo */

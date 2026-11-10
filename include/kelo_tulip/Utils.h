@@ -47,25 +47,59 @@
 #define UTILS_H
 
 #include <math.h>
+#include <atomic>
+#include <chrono>
 #include <vector>
 #include <string>
 
-namespace kelo
-{
+namespace kelo {
 
     class Utils
     {
         public:
             /**
-             * @brief: clip `value` to be in range of `min_limit` to `max_limit`
+             * @brief: Monotonic clock for the time measurements of the driver
+             * logic: velocity ramps, odometry, wheel recovery, module timers.
+             * By default it is steady_clock, which unlike the system (wall)
+             * clock does not jump when the system time changes, e.g. by NTP
+             * corrections or daylight saving time.
+             *
+             * A simulation can replace the time source with setSource(), so the
+             * driver logic runs on simulated time; nullptr restores
+             * steady_clock. Not for the EtherCAT cycle timing, which has to
+             * stay real time.
+             */
+            class Clock
+            {
+                public:
+                    typedef std::chrono::steady_clock::duration duration;
+                    typedef duration::rep rep;
+                    typedef duration::period period;
+                    typedef std::chrono::steady_clock::time_point time_point;
+                    static constexpr bool is_steady = true;
+                    typedef time_point (*Source)();
+
+                    static time_point now();
+                    static void setSource(Source source);
+
+                private:
+                    static std::atomic<Source> source;
+            };
+
+            /**
+             * @brief: Time in milliseconds from `start` to `end`.
+             */
+            static double elapsedMs(const Clock::time_point& start, const Clock::time_point& end);
+
+            /**
+             * @brief: Clip `value` to the range `min_limit` .. `max_limit`.
              */
             static float clip(float value, float max_limit, float min_limit);
 
             /**
-             * @brief: clip angle to be in range of -pi to pi
+             * @brief: Clip an angle to the range -pi .. pi.
              */
             static float clipAngle(float angle);
-
 
             /**
              * @brief: Calculate shortest angular distance between 2 angles. For
@@ -78,5 +112,4 @@ namespace kelo
     };
 
 } /* namespace kelo */
-
 #endif /* UTILS_H */

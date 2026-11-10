@@ -464,8 +464,12 @@ int ecx_inframe(ecx_portt *port, int idx, int stacknumber)
             ecp =(ec_comt*)(&ehp[1]);
             l = etohs(ecp->elength) & 0x0fff;
             idxf = ecp->index;
+            /* drop frame if wkc offset is outside the buffer */
+            if (l > EC_BUFSIZE - 2)
+            {
+            }
             /* found index equals reqested index ? */
-            if (idxf == idx)
+            else if (idxf == idx)
             {
                /* yes, put it in the buffer array (strip headers) */
                memcpy(rxbuf, &(ehp[1]), port->tempinbufs - ((uint32_t)ecp - (uint32_t)*stack->tempbuf));

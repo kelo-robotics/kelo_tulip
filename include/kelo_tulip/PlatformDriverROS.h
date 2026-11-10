@@ -49,9 +49,22 @@
 #include "kelo_tulip/EtherCATModuleROS.h"
 #include "kelo_tulip/PlatformDriver.h"
 #include "kelo_tulip/msg/kelo_drives_input.hpp"
-#include "tf2_ros/transform_broadcaster.h"
-#include "tf2/LinearMath/Quaternion.h"
-#include "tf2_geometry_msgs/tf2_geometry_msgs.h"
+#if __has_include("tf2_ros/transform_broadcaster.hpp")
+    #include "tf2_ros/transform_broadcaster.hpp"
+#else
+    #include "tf2_ros/transform_broadcaster.h"
+#endif
+#if __has_include("tf2/LinearMath/Quaternion.hpp")
+    #include "tf2/LinearMath/Quaternion.hpp"
+#else
+    #include "tf2/LinearMath/Quaternion.h"
+#endif
+
+#if __has_include("tf2_geometry_msgs/tf2_geometry_msgs.hpp")
+    #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
+#else
+    #include "tf2_geometry_msgs/tf2_geometry_msgs.h"
+#endif
 #include <nav_msgs/msg/odometry.hpp>
 #include <sensor_msgs/msg/imu.hpp>
 #include <sensor_msgs/msg/joy.hpp>
@@ -60,45 +73,59 @@
 #include <std_msgs/msg/int32.hpp>
 #include <std_msgs/msg/int32_multi_array.hpp>
 
-using std::placeholders::_1;
-
 namespace kelo {
 
 class PlatformDriverROS : public EtherCATModuleROS {
 public:
-	//! Default constructor.
+	/**
+	 * @brief: Default constructor.
+	 */
 	PlatformDriverROS();
-	
-	//! Default destructor.
+
+	/**
+	 * @brief: Default destructor.
+	 */
 	virtual ~PlatformDriverROS();
 
-	//! Initialize this module, must be overridden.
-	//! Returns true if module could be successfully initialized.
+	/**
+	 * @brief: Initialize this module, must be overridden. Returns true if
+	 * module could be successfully initialized.
+	 */
 	virtual bool init(rclcpp::Node::SharedPtr nh, std::string configPrefix);
 
-	//! Function that is continously called by ROS main loop to publish or process data.
-	//! Returns true if module can continue to run.
+	/**
+	 * @brief: Function that is continuously called by the ROS main loop to
+	 * publish or process data. Returns true if module can continue to run.
+	 */
 	virtual bool step();
 
-	//! Return the type of this module as string.
+	/**
+	 * @brief: Return the type of this module as string.
+	 */
 	virtual std::string getType();
 
-	//! Return internal EtherCAT module, must be overridden.
+	/**
+	 * @brief: Return internal EtherCAT module, must be overridden.
+	 */
 	virtual EtherCATModule* getEtherCATModule();
 
 protected:
+	enum class LimitSign {
+		Positive,
+		Negative
+	};
+
 	virtual kelo::PlatformDriver* createDriver();
-	
+
+	void readControlLimits() ;
+	bool getLimits(std::string name, std::vector<float> &limits, LimitSign sign);
+	void readLegacyControlLimits();
+	bool getLegacyOverride(std::string name, float& value);
 	void readWheelModels();
 	void readWheelConfig();
 	void checkAndPublishSmartWheelStatus();
-	
-	void initializeEncoderValue();
-	void calculateRobotVelocity(double& vx, double& vy, double& va, double& displacement);
-	void calculateRobotPose(double vx, double vy, double va);
-	void calculateRobotVelocity2(double& vx, double& vy, double& va, double& displacement, double &dt);
-	void calculateRobotPose2(double vx, double vy, double va, double dt);
-	void publishOdometry(double vx, double vy, double va);
+
+	void publishOdometry();
 	void createOdomToBaseLinkTransform(geometry_msgs::msg::TransformStamped& odom_trans);
 
 	void publishProcessDataInput();
@@ -123,14 +150,17 @@ protected:
 	rclcpp::Publisher<std_msgs::msg::Empty>::SharedPtr odomInitializedPublisher;
 	rclcpp::Publisher<std_msgs::msg::Float32>::SharedPtr mileagePublisher;
 	rclcpp::Publisher<sensor_msgs::msg::Imu>::SharedPtr imuPublisher;
-	//rclcpp::Publisher<>::SharedPtr valuesPublisher;
+
+	/* rclcpp::Publisher<>::SharedPtr valuesPublisher; */
 	rclcpp::Publisher<std_msgs::msg::Float32>::SharedPtr batteryPublisher;
 	rclcpp::Publisher<std_msgs::msg::Int32>::SharedPtr errorPublisher;
-	//rclcpp::Publisher<std_msgs::msg::UInt64MultiArray>::SharedPtr timestampPublisher;
+
+	/* rclcpp::Publisher<std_msgs::msg::UInt64MultiArray>::SharedPtr
+	 * timestampPublisher; */
 	rclcpp::Publisher<std_msgs::msg::Int32>::SharedPtr statusPublisher;
 
 	std::unique_ptr<tf2_ros::TransformBroadcaster> odom_broadcaster;
-	
+
 	rclcpp::Subscription<sensor_msgs::msg::Joy>::SharedPtr joySubscriber;
 	rclcpp::Subscription<geometry_msgs::msg::Twist>::SharedPtr cmdVelSubscriber;
 	rclcpp::Subscription<std_msgs::msg::Empty>::SharedPtr resetSubscriber;
@@ -142,23 +172,13 @@ protected:
 	bool debugMode;
 	bool activeByJoypad;
 
-	double joyVlinMax;
-	double joyVaMax;
-	double joyScale;
+	std::vector <float> joyVelMax;
+	std::vector <float> joyVelMin;
+	float joyScale;
 	std::vector<float> prev_axes;
 
-	std::vector<double> prev_left_enc;
-	std::vector<double> prev_right_enc;
-	std::vector<double> prev_pivot_enc;
-	std::vector<uint64_t> prev_ts;
-
-	double odomx;
-	double odomy;
-	double odoma;
-	
 	rclcpp::Node::SharedPtr nh;
 };
 
-} // namespace kelo
-
-#endif // KELOTULIP_PLATFORMDRIVERROS_H
+} /* namespace kelo */
+#endif /* KELOTULIP_PLATFORMDRIVERROS_H */

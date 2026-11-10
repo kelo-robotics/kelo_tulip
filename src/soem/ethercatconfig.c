@@ -479,6 +479,22 @@ int ecx_config_init(ecx_contextt *context, uint8 usetable)
          }
          (void)ecx_statecheck(context, slave, EC_STATE_INIT,  EC_TIMEOUTSTATE); //* check state change Init */
 
+         if (context->slavelist[slave].mbx_l > 0)
+         {
+            eedat = ecx_readeeprom2(context, slave, EC_TIMEOUTEEP);
+            context->slavelist[slave].mbx_proto = etohl(eedat);
+            /* disable mailbox if SII mailbox sizes are unusable */
+            if ((context->slavelist[slave].mbx_l < EC_MBX_MINSIZE) ||
+                (context->slavelist[slave].mbx_l > EC_MAXMBX) ||
+                (context->slavelist[slave].mbx_rl < EC_MBX_MINSIZE) ||
+                (context->slavelist[slave].mbx_rl > EC_MAXMBX))
+            {
+               EC_PRINT("Slave %d: invalid mailbox size, mailbox disabled\n", slave);
+               context->slavelist[slave].mbx_l = 0;
+               context->slavelist[slave].mbx_rl = 0;
+               context->slavelist[slave].mbx_proto = 0;
+            }
+         }
          /* set default mailbox configuration if slave has mailbox */
          if (context->slavelist[slave].mbx_l>0)
          {
@@ -492,8 +508,6 @@ int ecx_config_init(ecx_contextt *context, uint8 usetable)
             context->slavelist[slave].SM[1].StartAddr = htoes(context->slavelist[slave].mbx_ro);
             context->slavelist[slave].SM[1].SMlength = htoes(context->slavelist[slave].mbx_rl);
             context->slavelist[slave].SM[1].SMflags = htoel(EC_DEFAULTMBXSM1);
-            eedat = ecx_readeeprom2(context, slave, EC_TIMEOUTEEP);
-            context->slavelist[slave].mbx_proto = etohl(eedat);
          }
          cindex = 0;
          /* use configuration table ? */
@@ -910,13 +924,13 @@ static void ecx_config_create_input_mappings(ecx_contextt *context, void *pIOmap
    FMMUc = context->slavelist[slave].FMMUunused;
    if (context->slavelist[slave].Obits) /* find free FMMU */
    {
-      while (context->slavelist[slave].FMMU[FMMUc].LogStart)
+      while ((FMMUc < EC_MAXFMMU) && context->slavelist[slave].FMMU[FMMUc].LogStart)
       {
          FMMUc++;
       }
    }
    /* search for SM that contribute to the input mapping */
-   while ((SMc < (EC_MAXSM - 1)) && (FMMUdone < ((context->slavelist[slave].Ibits + 7) / 8)))
+   while ((SMc < (EC_MAXSM - 1)) && (FMMUdone < ((context->slavelist[slave].Ibits + 7) / 8)) && (FMMUc < EC_MAXFMMU))
    {
       EC_PRINT("    FMMU %d\n", FMMUc);
       while ((SMc < (EC_MAXSM - 1)) && (context->slavelist[slave].SMtype[SMc] != 4))
@@ -1037,7 +1051,7 @@ static void ecx_config_create_output_mappings(ecx_contextt *context, void *pIOma
    configadr = context->slavelist[slave].configadr;
 
    /* search for SM that contribute to the output mapping */
-   while ((SMc < (EC_MAXSM - 1)) && (FMMUdone < ((context->slavelist[slave].Obits + 7) / 8)))
+   while ((SMc < (EC_MAXSM - 1)) && (FMMUdone < ((context->slavelist[slave].Obits + 7) / 8)) && (FMMUc < EC_MAXFMMU))
    {
       EC_PRINT("    FMMU %d\n", FMMUc);
       while ((SMc < (EC_MAXSM - 1)) && (context->slavelist[slave].SMtype[SMc] != 3))
@@ -1136,6 +1150,36 @@ static void ecx_config_create_output_mappings(ecx_contextt *context, void *pIOma
    context->slavelist[slave].FMMUunused = FMMUc;
 }
 
+/** Check that the process data segments of a group fit in a frame.
+ * If not, the process data of the group is disabled.
+ *
+ * @param[in]  context    = context struct
+ * @param[in]  group      = group to check
+ * @return 1 if segments are valid, 0 otherwise
+ */
+static int ecx_config_check_segments(ecx_contextt *context, uint8 group)
+{
+   uint16 i;
+
+   for (i = 0; i < context->grouplist[group].nsegments; i++)
+   {
+      if (context->grouplist[group].IOsegment[i] > (EC_MAXLRWDATA - EC_FIRSTDCDATAGRAM))
+      {
+         EC_PRINT("Process data of group %d does not fit in %d segments\n", group, EC_MAXIOSEGMENTS);
+         context->grouplist[group].Obytes = 0;
+         context->grouplist[group].Ibytes = 0;
+         context->grouplist[group].nsegments = 0;
+         if (!group)
+         {
+            context->slavelist[0].Obytes = 0;
+            context->slavelist[0].Ibytes = 0;
+         }
+         return 0;
+      }
+   }
+   return 1;
+}
+
 /** Map all PDOs in one group of slaves to IOmap with Outputs/Inputs
 * in sequential order (legacy SOEM way).
 *
@@ -1189,6 +1233,10 @@ int ecx_config_map_group(ecx_contextt *context, void *pIOmap, uint8 group)
                      currentsegment++;
                      segmentsize = diff;
                   }
+                  else
+                  {
+                     segmentsize += diff; /* no segment left, checked after mapping */
+                  }
                }
                else
                {
@@ -1209,6 +1257,10 @@ int ecx_config_map_group(ecx_contextt *context, void *pIOmap, uint8 group)
             {
                currentsegment++;
                segmentsize = 1;
+            }
+            else
+            {
+               segmentsize += 1; /* no segment left, checked after mapping */
             }
          }
          else
@@ -1248,6 +1300,10 @@ int ecx_config_map_group(ecx_contextt *context, void *pIOmap, uint8 group)
                      currentsegment++;
                      segmentsize = diff;
                   }
+                  else
+                  {
+                     segmentsize += diff; /* no segment left, checked after mapping */
+                  }
                }
                else
                {
@@ -1278,6 +1334,10 @@ int ecx_config_map_group(ecx_contextt *context, void *pIOmap, uint8 group)
                currentsegment++;
                segmentsize = 1;
             }
+            else
+            {
+               segmentsize += 1; /* no segment left, checked after mapping */
+            }
          }
          else
          {
@@ -1292,6 +1352,11 @@ int ecx_config_map_group(ecx_contextt *context, void *pIOmap, uint8 group)
       {
          context->slavelist[0].inputs = (uint8 *)(pIOmap) + context->slavelist[0].Obytes;
          context->slavelist[0].Ibytes = LogAddr - context->slavelist[0].Obytes; /* store input bytes in master record */
+      }
+
+      if (!ecx_config_check_segments(context, group))
+      {
+         return 0;
       }
 
       EC_PRINT("IOmapSize %d\n", LogAddr - context->grouplist[group].logstartaddr);
@@ -1381,6 +1446,10 @@ int ecx_config_overlap_map_group(ecx_contextt *context, void *pIOmap, uint8 grou
                   currentsegment++;
                   segmentsize = diff;
                }
+               else
+               {
+                  segmentsize += diff; /* no segment left, checked after mapping */
+               }
             }
             else
             {
@@ -1421,6 +1490,11 @@ int ecx_config_overlap_map_group(ecx_contextt *context, void *pIOmap, uint8 grou
          context->slavelist[0].Obytes = soLogAddr; /* store output bytes in master record */
          context->slavelist[0].inputs = (uint8 *)pIOmap + context->slavelist[0].Obytes;
          context->slavelist[0].Ibytes = siLogAddr;
+      }
+
+      if (!ecx_config_check_segments(context, group))
+      {
+         return 0;
       }
 
       EC_PRINT("IOmapSize %d\n", context->grouplist[group].Obytes + context->grouplist[group].Ibytes);
@@ -1541,7 +1615,7 @@ int ecx_reconfig_slave(ecx_contextt *context, uint16 slave, int timeout)
          ecx_FPWRw(context->port, configadr, ECT_REG_ALCTL, htoes(EC_STATE_SAFE_OP) , timeout); /* set safeop status */
          state = ecx_statecheck(context, slave, EC_STATE_SAFE_OP, EC_TIMEOUTSTATE); /* check state change safe-op */
          /* program configured FMMU */
-         for( FMMUc = 0 ; FMMUc < context->slavelist[slave].FMMUunused ; FMMUc++ )
+         for( FMMUc = 0 ; (FMMUc < context->slavelist[slave].FMMUunused) && (FMMUc < EC_MAXFMMU) ; FMMUc++ )
          {
             ecx_FPWR(context->port, configadr, (uint16)(ECT_REG_FMMU0 + (sizeof(ec_fmmut) * FMMUc)),
                sizeof(ec_fmmut), &context->slavelist[slave].FMMU[FMMUc], timeout);

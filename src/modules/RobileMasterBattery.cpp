@@ -50,7 +50,7 @@ RobileMasterBattery::RobileMasterBattery(int slaveNumber) : EtherCATModule() {
 	this->slaveNumber = slaveNumber;
 
 	ecx_slaves = 0;
-	
+
 	flagResetError = false;
 	flagShutdown = false;
 	robileCharge = false;
@@ -59,14 +59,14 @@ RobileMasterBattery::RobileMasterBattery(int slaveNumber) : EtherCATModule() {
 	robileEnableUndock = false;
 
 	autoResetError = false;
-	
+
 	voltage = 0;
 }
 
 RobileMasterBattery::~RobileMasterBattery() {
 }
 
-bool RobileMasterBattery::initEtherCAT2(ecx_contextt* ecx_context, int ecx_slavecount)
+bool RobileMasterBattery::initEtherCAT2(ecx_contextt* /*ecx_context*/, int /*ecx_slavecount*/)
 {
 	return true;
 }
@@ -76,9 +76,9 @@ bool RobileMasterBattery::initEtherCAT(ec_slavet* ecx_slaves, int ecx_slavecount
 
 	if (!(slaveNumber > 0))
 		return false;
-		
+
 	std::cout << "Robile Master Battery is slave #" << slaveNumber << std::endl; 
-	if (slaveNumber > ecx_slavecount) { // slaves start index 1
+	if (slaveNumber > ecx_slavecount) { /* slaves start index 1 */
 		std::cout << "Found only " << ecx_slavecount << " EtherCAT slaves, but config requires at least " << slaveNumber << std::endl; 
 		return false;
 	}
@@ -95,15 +95,15 @@ bool RobileMasterBattery::step() {
 		return false;
 
  	RobileMasterBatteryProcessDataInput* input = (RobileMasterBatteryProcessDataInput*) ecx_slaves[slaveNumber].inputs;
-	
+
 	voltage = input->bmsm_Voltage;
 
-	// debug output
-	//static int istep = 0;
-	//if (istep++ > 1000) {
-	//	istep = 0;
-	//	std::cout << "master battery: status=" << input->Status << ", ts=" << input->TimeStamp << ", Error=" << input->Error<< ", Warning=" << input->Warning << std::endl;
-	//}
+	/* debug output */
+	/* static int istep = 0; */
+	/* if (istep++ > 1000) { */
+	/* 	istep = 0; */
+	/* 	std::cout << "master battery: status=" << input->Status << ", ts=" << input->TimeStamp << ", Error=" << input->Error<< ", Warning=" << input->Warning << std::endl; */
+	/* } */
 
 	RobileMasterBatteryProcessDataOutput data;
 
@@ -111,11 +111,12 @@ bool RobileMasterBattery::step() {
 	data.Command2 = 0;
 	data.Shutdown = 0;
 	data.PwrDeviceId = 0;
-	
+
 	if (flagShutdown)
 		data.Shutdown = 0x80;
 
-	boost::posix_time::ptime now = boost::posix_time::microsec_clock::local_time();
+	/* the pump/dock/undock commands below are disabled; when re-enabling them,
+	 * also restore: Utils::Clock::time_point now = Utils::Clock::now(); */
 	if (flagResetError || (autoResetError && input->Error != 0)) {
 		data.Command1 = 0x10;
 		flagResetError = false;
@@ -124,7 +125,7 @@ bool RobileMasterBattery::step() {
 		data.PwrDeviceId = 0x0C;
 
 /*	} else if ( robileEnablePump ) {
-		double pumpOnDuration = (now - pumpStartTime).total_milliseconds();
+		double pumpOnDuration = Utils::elapsedMs(pumpStartTime, now);
 		if ( pumpOnDuration > 1000.0 * 5 ) { // 30 seconds; 10 for new mechanism; 5s after ball bearing broke
 			robileEnablePump = false;
 			std::cout << std::endl << "Disabling pump" << std::endl << std::endl;
@@ -132,7 +133,7 @@ bool RobileMasterBattery::step() {
 		}
 		data.Command1 = 0x08;
 	}	else if ( robileEnableDock ) {
-		double dockDuration = (now - dockStartTime).total_milliseconds();
+		double dockDuration = Utils::elapsedMs(dockStartTime, now);
 		if ( dockDuration > 1000.0 * 0.5 ) { // 0.5 seconds
 			robileEnableDock = false;
 			std::cout << std::endl << "Disabling dock" << std::endl << std::endl;
@@ -140,7 +141,7 @@ bool RobileMasterBattery::step() {
 		}
 		data.Command1 = 0x10;
 	} else if ( robileEnableUndock ) {
-		double undockDuration = (now - undockStartTime).total_milliseconds();
+		double undockDuration = Utils::elapsedMs(undockStartTime, now);
 		if ( undockDuration > 1000.0 * 0.5 ) { // 0.5 seconds
 			robileEnableUndock = false;
 			std::cout << std::endl << "Disabling undock" << std::endl << std::endl;
@@ -153,7 +154,6 @@ bool RobileMasterBattery::step() {
 	}
 
 	*((RobileMasterBatteryProcessDataOutput*) ecx_slaves[slaveNumber].outputs) = data;		
-
 	return true;
 }
 
@@ -165,8 +165,8 @@ void RobileMasterBattery::resetError() {
 	flagResetError = true;
 }
 
-void RobileMasterBattery::shutdown(int seconds) {
-	// ignore seconds for now
+void RobileMasterBattery::shutdown(int /*seconds*/) {
+	/* ignore seconds for now */
 	flagShutdown = true;
 }
 
@@ -174,7 +174,7 @@ void RobileMasterBattery::pump(bool enablePump) {
 	std::cout << "inside SmartWheelDriver::robileMasterBatteryPump " << enablePump << std::endl;
 	robileEnablePump = enablePump;
 	if (enablePump) {
-		pumpStartTime = boost::posix_time::microsec_clock::local_time();
+		pumpStartTime = Utils::Clock::now();
 		std::cout << std::endl << "Enabling pump" << std::endl << std::endl;
 	}
 }
@@ -183,7 +183,7 @@ void RobileMasterBattery::dock(bool dock) {
 	std::cout << "inside SmartWheelDriver::robileMasterBatteryDock " << dock << std::endl;
 	robileEnableDock = dock;
 	if ( dock ) {
-		dockStartTime = boost::posix_time::microsec_clock::local_time();
+		dockStartTime = Utils::Clock::now();
 		std::cout << std::endl << "Enabling dock" << std::endl << std::endl;
 	}
 }
@@ -192,7 +192,7 @@ void RobileMasterBattery::undock(bool undock) {
 	std::cout << "inside SmartWheelDriver::robileMasterBatteryUndock " << undock << std::endl;
 	robileEnableUndock = undock;
 	if ( undock ) {
-		undockStartTime = boost::posix_time::microsec_clock::local_time();
+		undockStartTime = Utils::Clock::now();
 		std::cout << std::endl << "Enabling undock" << std::endl << std::endl;
 	}
 }
@@ -209,5 +209,4 @@ float RobileMasterBattery::getVoltage() {
 	return voltage;
 }
 
-
-} //namespace kelo
+} /* namespace kelo */

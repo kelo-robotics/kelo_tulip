@@ -42,6 +42,11 @@
  ******************************************************************************/
 
 #include "kelo_tulip/EtherCATMaster.h"
+#include "kelo_tulip/Utils.h"
+#include <algorithm>
+#include <cstring>
+#include <pthread.h>
+#include <sched.h>
 #include <iostream>
 
 namespace kelo {
@@ -51,14 +56,21 @@ EtherCATMaster::EtherCATMaster(std::string device, std::vector<EtherCATModule*> 
 	, modules(modules)
 {
 	ethercatInitialized = false;
+	ethercatThread = nullptr;
+	ethercatCheckThread = nullptr;
+	stopThread = false;
 	threadPhase = 0;
 	pauseThreadMs = 0;
 	flagReconnectSlave = false;
 	expectedWKC = 0;
+	reinitializeFlag = false;
+	maxReinitializationAttempt = 3;
 
 	EcatError = FALSE;
 	ethercatWkcError = false;
 
+	/* zero all context fields, including the optional EoE/FoE hooks */
+	memset(&ecx_context, 0, sizeof(ecx_context));
 	ecx_context.port = &ecx_port;
 	ecx_context.slavelist = &ecx_slave[0];
 	ecx_context.slavecount = &ecx_slavecount;
@@ -82,45 +94,73 @@ EtherCATMaster::EtherCATMaster(std::string device, std::vector<EtherCATModule*> 
 }
 
 EtherCATMaster::~EtherCATMaster() {
+	/* the threads use this object; they must not outlive it */
+	stopThreads();
+	if (ethercatInitialized)
+		closeEthercat();
+}
+
+void EtherCATMaster::stopThreads() {
+	stopThread = true;
+	if (ethercatThread && ethercatThread->joinable()) {
+		ethercatThread->join();
+		delete ethercatThread;
+		ethercatThread = nullptr;
+	}
+
+	if (ethercatCheckThread && ethercatCheckThread->joinable()) {
+		ethercatCheckThread->join();
+		delete ethercatCheckThread;
+		ethercatCheckThread = nullptr;
+	}
 }
 
 EtherCATMaster::EtherCATMaster(const EtherCATMaster&) {
 }
 
+bool EtherCATMaster::openNic() {
+	return ecx_init(&ecx_context, const_cast<char*>(device.c_str())) > 0;
+}
+
 bool EtherCATMaster::initEthercat() {
 	if (!ethercatInitialized) {
-		if (!ecx_init(&ecx_context, const_cast<char*>(device.c_str()))) {
+		if (!openNic()) {
 			std::cout << "Failed to initialize EtherCAT on " << device << " with communication thread " << std::endl;
 			return false;
 		}
 		std::cout << "Initializing EtherCAT on " << device << "\n";
-		
+
 		ethercatInitialized = true;
 	}
 
-	// find and auto-config slaves
+	/* find and auto-config slaves */
 	int wkc2 = ecx_config_init(&ecx_context, TRUE);
 	if (!wkc2) {
 		std::cout << "No EtherCAT slaves were found.\n";
 		return false;
 	}
 
-	ecx_config_map_group(&ecx_context, IOmap, 0);
+	int ioMapSize = ecx_config_map_group(&ecx_context, IOmap, 0);
+	if (ioMapSize <= 0 || ioMapSize > (int) sizeof(IOmap)) {
+		std::cout << "EtherCAT process data mapping failed: size " << ioMapSize
+			<< " bytes, IOmap holds " << sizeof(IOmap) << " bytes." << std::endl;
+		return false;
+	}
 
 	if (ecx_slavecount == 0) {
 		std::cout << "Found no EtherCAT slaves." << std::endl;
 		return false;
 	}
-	
+
 	for (int i=1; i<=ecx_slavecount; i++) {
 		std::cout << "slave " << i << " has id = " << ecx_slave[i].eep_id << std::endl;
 	}
 	std::cout << "Found slaves: " << ecx_slavecount << ", " << *(ecx_context.slavecount) << std::endl;
 
-	// determine expected WKC
+	/* determine expected WKC */
 	expectedWKC = (ecx_context.grouplist[0].outputsWKC * 2) + ecx_context.grouplist[0].inputsWKC;
 
-	// initialize modules and return false if any fails	
+	/* initialize modules and return false if any fails */
 	std::cout << "Modules to init : " << modules.size() << std::endl;
 	for (unsigned int i = 0; i < modules.size(); i++) {
 		std::cout << " Module " << i << " initializing..." << std::endl;
@@ -136,13 +176,13 @@ bool EtherCATMaster::initEthercat() {
 
 	std::cout << ecx_slavecount << " EtherCAT slaves found and configured." << std::endl;
 
-	// wait for all slaves to reach SAFE_OP state */
+	/* wait for all slaves to reach SAFE_OP state */
 	ecx_statecheck(&ecx_context, 0, EC_STATE_SAFE_OP, EC_TIMEOUTSTATE);
 	if (ecx_slave[0].state != EC_STATE_SAFE_OP) {
 		std::cout << "Not all EtherCAT slaves reached safe operational state." << std::endl;
 		ecx_readstate(&ecx_context);
 
-		// If not all slaves operational find out which one
+		/* If not all slaves operational find out which one */
 		for (int i = 1; i <= ecx_slavecount; i++) {
 			if (ecx_slave[i].state != EC_STATE_SAFE_OP) {
 				std::cout << "Slave " << i << " State=" << ecx_slave[i].state << " StatusCode=" << ecx_slave[i].ALstatuscode << " : " << ec_ALstatuscode2string(ecx_slave[i].ALstatuscode) << std::endl;
@@ -152,16 +192,18 @@ bool EtherCATMaster::initEthercat() {
 		return false;
 	}
 
-	// request OP state for all slaves
+	/* request OP state for all slaves */
 	std::cout << "Request operational state for all EtherCAT slaves\n";
 	ecx_slave[0].state = EC_STATE_OPERATIONAL;
-	// send one valid process data to make outputs in slaves happy
+
+	/* send one valid process data to make outputs in slaves happy */
 	ecx_send_processdata(&ecx_context);
 	ecx_receive_processdata(&ecx_context, EC_TIMEOUTRET);
-	// request OP state for all slaves
+
+	/* request OP state for all slaves */
 	ecx_writestate(&ecx_context, 0);
 
-	// wait for all slaves to reach OP state
+	/* wait for all slaves to reach OP state */
 	ecx_statecheck(&ecx_context, 0, EC_STATE_OPERATIONAL, EC_TIMEOUTSTATE);
 	if (ecx_slave[0].state == EC_STATE_OPERATIONAL) {
 		std::cout << "Operational state reached for all EtherCAT slaves.\n";
@@ -173,37 +215,46 @@ bool EtherCATMaster::initEthercat() {
 	for (int cnt = 1; cnt <= ecx_slavecount; cnt++) {
 		std::cout << "Slave: " << cnt  << " Name: " << ecx_slave[cnt].name  << " Output size: " << ecx_slave[cnt].Obits
 			<< "bits Input size: " << ecx_slave[cnt].Ibits << "bits State: " << ecx_slave[cnt].state  
-			<< " delay: " << ecx_slave[cnt].pdelay << std::endl; //<< " has dclock: " << (bool)ecx_slave[cnt].hasdc;
+			<< " delay: " << ecx_slave[cnt].pdelay << std::endl; /* << " has dclock: " << (bool)ecx_slave[cnt].hasdc; */
 	}
 
-
 	wkc = expectedWKC;
- 	ethercatCheckThread = new boost::thread(boost::bind(&EtherCATMaster::ethercatCheck, this));
+	ethercatCheckThread = new std::thread(&EtherCATMaster::ethercatCheck, this);
 
-	boost::thread::attributes attrs;
-	sched_param param;
-	pthread_attr_init(attrs.native_handle());
-	attrs.set_stack_size(4096*32);
-	pthread_attr_getschedparam(attrs.native_handle(), &param);
-	param.sched_priority = 40;
-    pthread_attr_setschedpolicy(attrs.native_handle(), SCHED_FIFO);
-	pthread_attr_setschedparam (attrs.native_handle(), &param);
-
- 	ethercatThread = new boost::thread(attrs, boost::bind(&EtherCATMaster::ethercatHandler, this));
-// 	ethercatThread = new boost::thread(boost::bind(&EtherCATMaster::ethercatHandler, this));
-	sleep(1);
+	ethercatThread = new std::thread(&EtherCATMaster::ethercatHandler, this);
+	applyThreadPriority();
+	std::this_thread::sleep_for(std::chrono::seconds(1));
 	inOP = true;
 
 	return true;
 }
 
+void EtherCATMaster::setThreadPriority(int priority) {
+	threadPriority = priority;
+}
+
+void EtherCATMaster::applyThreadPriority() {
+	if (!ethercatThread || threadPriority <= 0)
+		return;
+	sched_param param{};
+	int lo = sched_get_priority_min(SCHED_FIFO), hi = sched_get_priority_max(SCHED_FIFO);
+	param.sched_priority = std::clamp(threadPriority, lo, hi);
+	int err = pthread_setschedparam(ethercatThread->native_handle(), SCHED_FIFO, &param);
+	if (err != 0)
+		std::cout << "EtherCAT thread: SCHED_FIFO priority " << param.sched_priority << " not set ("
+			<< strerror(err) << "), running with the default policy. Needs CAP_SYS_NICE or an rtprio limit."
+			<< std::endl;
+	else
+		std::cout << "EtherCAT thread: SCHED_FIFO priority " << param.sched_priority << std::endl;
+}
+
 void EtherCATMaster::closeEthercat() {
 	ecx_slave[0].state = EC_STATE_SAFE_OP;
 
-	// request SAFE_OP state for all slaves */
+	/* request SAFE_OP state for all slaves */
 	ecx_writestate(&ecx_context, 0);
 
-	// stop SOEM, close socket
+	/* stop SOEM, close socket */
 	ecx_close(&ecx_context);
 }
 
@@ -226,31 +277,34 @@ void EtherCATMaster::ethercatHandler() {
 	int step = 0;
 	int wkc2 = 0;
 	long timeToWait = 0;
-	boost::posix_time::ptime startTime = boost::posix_time::microsec_clock::local_time();
-	boost::posix_time::time_duration pastTime;
+
+	/* the cycle timing is real time, also when the driver logic runs on a
+	 * simulated Utils::Clock */
+	std::chrono::steady_clock::time_point startTime = std::chrono::steady_clock::now();
+	long pastTimeUs = 0;
 
 	unsigned int ethercatTimeout = 1000;
 	long int communicationErrors = 0;
 	long int maxCommunicationErrors = 1000;
-	int timeTillNextEthercatUpdate = 1000; //usec
+	int timeTillNextEthercatUpdate = 1000; /* usec */
 	ecx_send_processdata(&ecx_context);
-	
+
 	while (!stopThread) {
-		pastTime = boost::posix_time::microsec_clock::local_time() - startTime;
-		timeToWait = timeTillNextEthercatUpdate - pastTime.total_microseconds();
+		pastTimeUs = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - startTime).count();
+		timeToWait = timeTillNextEthercatUpdate - pastTimeUs;
 
 		if (timeToWait < 0 || timeToWait > (int) timeTillNextEthercatUpdate) {
-			//printf("Missed communication period of %d  microseconds it have been %d microseconds \n",timeTillNextEthercatUpdate, (int)pastTime.total_microseconds()+ 100);
+			/* printf("Missed communication period of %d  microseconds it have been %d microseconds \n",timeTillNextEthercatUpdate, (int)pastTimeUs + 100); */
 		} else {
-			boost::this_thread::sleep(boost::posix_time::microseconds(timeToWait));
+			std::this_thread::sleep_for(std::chrono::microseconds(timeToWait));
 		}
 
 		if (pauseThreadMs > 0) {
-			boost::this_thread::sleep(boost::posix_time::milliseconds(pauseThreadMs));
+			std::this_thread::sleep_for(std::chrono::milliseconds(pauseThreadMs));
 			pauseThreadMs = 0;
 		}
 
-		startTime = boost::posix_time::microsec_clock::local_time();
+		startTime = std::chrono::steady_clock::now();
 
 		wkc = ecx_receive_processdata(&ecx_context, ethercatTimeout);
 
@@ -259,7 +313,7 @@ void EtherCATMaster::ethercatHandler() {
 				std::cout << "WKC error: expected " << expectedWKC << ", got " << wkc << std::endl;
 			ethercatWkcError = true;
 		} else ethercatWkcError = false;
-		
+
 		if (wkc <= 0) {
 			if (communicationErrors == 0) {
 				std::cout << "Receiving data failed" << std::endl;
@@ -273,7 +327,7 @@ void EtherCATMaster::ethercatHandler() {
 			std::cout << "Lost EtherCAT connection" << std::endl;
 		}
 
-		// check for slave timeout errors
+		/* check for slave timeout errors */
 		static uint32_t cnt = 0;
 		if((cnt++ % 64) == 0)
 			ecx_readstate(&ecx_context);
@@ -289,7 +343,7 @@ void EtherCATMaster::ethercatHandler() {
 			break;
 		}
 
-		//send and receive data from ethercat
+		/* send and receive data from ethercat */
 		wkc2 = ecx_send_processdata(&ecx_context);
 		if (wkc2 == 0) {
 			std::cout << "Sending process data failed" << std::endl;
@@ -300,10 +354,10 @@ void EtherCATMaster::ethercatHandler() {
 			ecx_poperror(&ecx_context, &ec);
 			std::cout << "There is an error in the soem driver" << std::endl;
 		}
-		
+
 		step++;
 	}
-	
+
 	std::cout << "Stopped EtherCAT thread" << std::endl;
 }
 
@@ -362,6 +416,7 @@ void EtherCATMaster::ethercatCheck(void)
                      {
                         ecx_slave[slave].islost = TRUE;
                         printf("ERROR : slave %d lost\n",slave);
+
                         /* zero input data for this slave */
                         if(ecx_slave[slave].Ibytes)
                         {
@@ -378,31 +433,83 @@ void EtherCATMaster::ethercatCheck(void)
                      if (ecx_recover_slave(&ecx_context, slave, EC_TIMEOUTMON))
                      {
                         ecx_slave[slave].islost = FALSE;
+
+                        /* not back in OP yet: check again in the next pass */
+                        ec_group[currentgroup].docheckstate = TRUE;
                         printf("MESSAGE : slave %d found and recovered\n",slave);
                      }
                   }
                   else
                   {
                      ecx_slave[slave].islost = FALSE;
+
+                     /* possibly SAFE_OP + ERROR: check again in the next pass */
+                     ec_group[currentgroup].docheckstate = TRUE;
                      printf("MESSAGE : slave %d found in state 0x%2.2x\n",slave, ecx_slave[slave].state);
                   }
                }
 			   osal_usleep(1000);
             }
-            if((wkc == expectedWKC) && (!ec_group[currentgroup].docheckstate))
+            if((wkc == expectedWKC) && (!ec_group[currentgroup].docheckstate)) {
                printf("OK : all slaves resumed OPERATIONAL.\n");
+            }
+
+            /* all slaves report OP but the process data still doesn't get
+             * through: only a full re-initialisation helps. After a successful
+             * recovery wkc is back at expectedWKC and nothing more is needed */
+            if ((wkc > 0) && (wkc < expectedWKC) && (!ec_group[currentgroup].docheckstate)) {
+               reinitializeFlag = true;
+            }
         }
         osal_usleep(20000);
     }
 	std::cout << "Stopped EtherCAT Check thread" << std::endl;
 }
 
+bool EtherCATMaster::reinitializeEthercat() {
+	std::cout << "Start Ethercat Reinitialization" << std::endl;
+	stopThreads();
+
+	/* Close current EtherCAT connection */
+	closeEthercat();
+
+	/* Reset flags */
+	ethercatInitialized = false;
+	inOP = false;
+	stopThread = false;
+	reinitializeFlag = false;
+	wkc = 0;
+	ethercatWkcError = false;
+
+	/* Call initEthercat() to reinitialize everything */
+	int retryCount = 0;
+	bool success = false;
+	while (!success && retryCount < maxReinitializationAttempt) {
+		success = initEthercat();
+		retryCount++;
+		if (success) {
+			std::cout << "[EtherCAT] Reinitialization completed successfully." << std::endl;
+		} else {
+			osal_usleep(200000);
+			if (retryCount < maxReinitializationAttempt)
+				std::cout << "[EtherCAT] Reinitialization FAILED! Retrying" << std::endl;
+			else
+				std::cout << "[EtherCAT] Reinitialization attempt exceeded maximum limit" << std::endl;
+		}
+	}
+	return success;
+}
+
 bool EtherCATMaster::hasWkcError() {
 	return ethercatWkcError;
+}
+
+bool EtherCATMaster::needsReinit() {
+	return reinitializeFlag;
 }
 
 void EtherCATMaster::resetErrorFlags() {
 	ethercatWkcError = false;
 }
 
-} //namespace kelo
+} /* namespace kelo */

@@ -1,26 +1,41 @@
-/**:
+platform_driver:
   ros__parameters:
-    num_wheels: 4
     device: eno1
+    num_wheels: 4
 
-    #vlin_max: 1.2  # m / s
-    #va_max: 1.1  # rad / s
-    #vlin_acc_max: 0.4  # m / s^2
-    #vlin_dec_max: 1.0  # m / s^2
-    #va_acc_max: 0.5  # rad / s^2
-    #va_dec_max: 1.0  # rad / s^2
+    modules:
+      list: ["platform_driver"]
+      platform_driver:
+        type: platform_driver
+        controller: velocity_platform_controller
 
-    wheel_models:
-      list: ["KD108"]
-      KD108:
-        diameter: 0.107
-        width: 0.04
-        casteroffset: 0.01
-        wheeldistance: 0.11
-        velocitylimit: 100.0
-        currentlimit: 1.0
-        standbycurrent: 0.1
-        canPivot: true
+    odometry:
+      velocity_calculation_method: "weighted"
+      pose_integration_method: "midpoint"
+
+    control:
+      method: "pivot_steer"
+
+      # stop the platform when no cmd_vel/joy command arrived for this long [s], 0: off
+      cmd_vel_timeout: 0.5
+      # let the wheel units give way to each other's internal (null-space) current
+      # [(m/s) per currentlimit per s], 0: off. The currents are taken as a
+      # fraction of each wheel model's currentlimit, so one value fits KD105
+      # (A), KD108 and KD165 (per unit). Default 0.3, tuned in simulation (KD108).
+      null_space_gain: 0.3
+
+      # pivot_steer: pivot error at which a wheel unit releases no platform
+      # speed any more [deg], 1 .. 90. At 90 the platform drives the share of
+      # the command every unit can roll, cos(error); below that it is held back
+      # harder while the units turn, which costs speed whenever the direction
+      # changes. Only used by control.method pivot_steer.
+      pivot_steer_release: 90.0
+
+      limits:
+        vel_max: [1.0, 1.0, 1.0]
+        vel_min: [-1.0, -1.0, -1.0]
+        acc_max: [0.5, 0.5, 0.5]
+        dec_max: [1.0, 1.0, 1.0]
 
     wheel0:
       model: KD108
@@ -49,12 +64,3 @@
       x: 0.233
       y: -0.1165
       a: 1.57
-
-platform_driver:
-  ros__parameters:
-    modules:
-      list: ["platform_driver"]
-      platform_driver:
-        type: platform_driver
-        controller: velocity_platform_controller
-
