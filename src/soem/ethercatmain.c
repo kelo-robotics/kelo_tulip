@@ -230,6 +230,27 @@ void ecx_packeterror(ecx_contextt *context, uint16 Slave, uint16 Index, uint8 Su
    ecx_pusherror(context, &Ec);
 }
 
+/** Check that the received mailbox length is at least the minimum for its type.
+ *
+ * @param[in]  mbxtype      = Mailbox type
+ * @param[in]  mbx_length   = Length field of the mailbox header
+ * @return TRUE if the length is valid
+ */
+static boolean ecx_mbxlength_valid(uint8 mbxtype, uint16 mbx_length)
+{
+   switch (mbxtype)
+   {
+      case ECT_MBXT_ERR: return (mbx_length >= EC_MBX_MIN_ERR);
+      case ECT_MBXT_AOE: return (mbx_length >= EC_MBX_MIN_AOE);
+      case ECT_MBXT_EOE: return (mbx_length >= EC_MBX_MIN_EOE);
+      case ECT_MBXT_COE: return (mbx_length >= EC_MBX_MIN_COE);
+      case ECT_MBXT_FOE: return (mbx_length >= EC_MBX_MIN_FOE);
+      case ECT_MBXT_SOE: return (mbx_length >= EC_MBX_MIN_SOE);
+      case ECT_MBXT_VOE: return (mbx_length >= EC_MBX_MIN_VOE);
+      default:           return FALSE;
+   }
+}
+
 /** Report Mailbox Error
  *
  * @param[in]  context        = context struct
@@ -361,18 +382,20 @@ uint8 ecx_siigetbyte(ecx_contextt *context, uint16 slave, uint16 address)
          ecx_eeprom2master(context, slave); /* set eeprom control to master */
          eadr = address >> 1;
          edat64 = ecx_readeepromFP (context, configadr, eadr, EC_TIMEOUTEEP);
-         /* 8 byte response */
+         /* 8 or 4 byte response, limited to the end of the cache */
+         cnt = context->slavelist[slave].eep_8byte ? 8 : 4;
+         if (cnt > (EC_MAXEEPBUF - (eadr << 1)))
+         {
+            cnt = EC_MAXEEPBUF - (eadr << 1);
+         }
          if (context->slavelist[slave].eep_8byte)
          {
-            put_unaligned64(edat64, &(context->esibuf[eadr << 1]));
-            cnt = 8;
+            memcpy(&(context->esibuf[eadr << 1]), &edat64, cnt);
          }
-         /* 4 byte response */
          else
          {
             edat32 = (uint32)edat64;
-            put_unaligned32(edat32, &(context->esibuf[eadr << 1]));
-            cnt = 4;
+            memcpy(&(context->esibuf[eadr << 1]), &edat32, cnt);
          }
          /* find bitmap location */
          mapw = eadr >> 4;
@@ -405,6 +428,7 @@ int16 ecx_siifind(ecx_contextt *context, uint16 slave, uint16 cat)
 {
    int16 a;
    uint16 p;
+   uint32 next;
    uint8 eectl = context->slavelist[slave].eep_pdi;
 
    a = ECT_SII_START << 1;
@@ -417,8 +441,14 @@ int16 ecx_siifind(ecx_contextt *context, uint16 slave, uint16 cat)
       /* read section length */
       p = ecx_siigetbyte(context, slave, a++);
       p += (ecx_siigetbyte(context, slave, a++) << 8);
-      /* locate next section category */
-      a += p << 1;
+      /* locate next section category, stop at end of EEPROM cache */
+      next = (uint32)a + ((uint32)p << 1);
+      if (next >= EC_MAXEEPBUF)
+      {
+         p = 0xffff;
+         break;
+      }
+      a = (int16)next;
       /* read section category */
       p = ecx_siigetbyte(context, slave, a++);
       p += (ecx_siigetbyte(context, slave, a++) << 8);
@@ -1035,6 +1065,20 @@ int ecx_mbxreceive(ecx_contextt *context, uint16 slave, ec_mbxbuft *mbx, int tim
          do
          {
             wkc = ecx_FPRD(context->port, configadr, mbxro, mbxl, mbx, EC_TIMEOUTRET); /* get mailbox */
+            if (wkc > 0)
+            {
+               uint16 mbx_length = etohs(mbxh->length);
+               if (((uint32)mbx_length + sizeof(ec_mbxheadert)) > mbxl)
+               {
+                  ecx_packeterror(context, slave, 0, 0, 21); /* mailbox length exceeds mailbox size */
+                  wkc = 0;
+               }
+               else if (!ecx_mbxlength_valid(mbxh->mbxtype & 0x0f, mbx_length))
+               {
+                  ecx_packeterror(context, slave, 0, 0, 25); /* mailbox length below protocol minimum */
+                  wkc = 0;
+               }
+            }
             if ((wkc > 0) && ((mbxh->mbxtype & 0x0f) == 0x00)) /* Mailbox error response? */
             {
                MBXEp = (ec_mbxerrort *)mbx;

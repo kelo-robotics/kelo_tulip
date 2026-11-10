@@ -123,7 +123,7 @@ int ecx_SDOread(ecx_contextt *context, uint16 slave, uint16 index, uint8 subinde
    ec_SDOt *SDOp, *aSDOp;
    uint16 bytesize, Framedatasize;
    int wkc;
-   int32 SDOlen;
+   uint32 SDOlen, total;
    uint8 *bp;
    uint8 *hp;
    ec_mbxbuft MbxIn, MbxOut;
@@ -195,19 +195,19 @@ int ecx_SDOread(ecx_contextt *context, uint16 slave, uint16 index, uint8 subinde
             { /* normal frame response */
                SDOlen = etohl(aSDOp->ldata[0]);
                /* Does parameter fit in parameter buffer ? */
-               if (SDOlen <= *psize)
+               if ((SDOlen != 0) && (SDOlen <= (uint32)*psize))
                {
                   bp = p;
                   hp = p;
                   /* calculate mailbox transfer size */
-                  Framedatasize = (etohs(aSDOp->MbxHeader.length) - 10);
+                  Framedatasize = (etohs(aSDOp->MbxHeader.length) - EC_MBX_MIN_COE);
                   if (Framedatasize < SDOlen) /* transfer in segments? */
                   {
                      /* copy parameter data in parameter buffer */
                      memcpy(hp, &aSDOp->ldata[1], Framedatasize);
                      /* increment buffer pointer */
                      hp += Framedatasize;
-                     *psize = Framedatasize;
+                     total = Framedatasize;
                      NotLast = TRUE;
                      toggle= 0x00;
                      while (NotLast) /* segmented transfer */
@@ -242,12 +242,20 @@ int ecx_SDOread(ecx_contextt *context, uint16 slave, uint16 index, uint8 subinde
                                         {
                                  /* calculate mailbox transfer size */
                                  Framedatasize = etohs(aSDOp->MbxHeader.length) - 3;
-                                 if ((aSDOp->Command & 0x01) > 0)
+                                 if (((aSDOp->Command & 0x01) > 0) && (Framedatasize == 7))
+                                    /* last segment, substract unused bytes from frame */
+                                    Framedatasize = Framedatasize - ((aSDOp->Command & 0x0e) >> 1);
+
+                                 /* slave must not send more data than announced */
+                                 if (total + (uint32)Framedatasize > SDOlen)
+                                 {
+                                    NotLast = FALSE;
+                                    ecx_packeterror(context, slave, index, subindex, 3); /* data container too small for type */
+                                    wkc = 0;
+                                 }
+                                 else if ((aSDOp->Command & 0x01) > 0)
                                  { /* last segment */
                                     NotLast = FALSE;
-                                    if (Framedatasize == 7)
-                                       /* substract unused bytes from frame */
-                                       Framedatasize = Framedatasize - ((aSDOp->Command & 0x0e) >> 1);
                                     /* copy to parameter buffer */
                                     memcpy(hp, &(aSDOp->Index), Framedatasize);
                                  }
@@ -258,8 +266,8 @@ int ecx_SDOread(ecx_contextt *context, uint16 slave, uint16 index, uint8 subinde
                                     /* increment buffer pointer */
                                     hp += Framedatasize;
                                  }
-                                 /* update parametersize */
-                                 *psize += Framedatasize;
+                                 /* update total */
+                                 total += (uint32)Framedatasize;
                               }
                               /* unexpected frame returned from slave */
                               else
@@ -273,7 +281,17 @@ int ecx_SDOread(ecx_contextt *context, uint16 slave, uint16 index, uint8 subinde
                               }
                            }
                         }
+                        /* stop if request failed or slave did not respond */
+                        if (wkc <= 0)
+                        {
+                           NotLast = FALSE;
+                        }
                         toggle = toggle ^ 0x10; /* toggle bit for segment request */
+                     }
+                     /* only update parameter size on successful completion */
+                     if (wkc > 0)
+                     {
+                        *psize = total;
                      }
                   }
                   /* non segmented transfer */
@@ -338,6 +356,12 @@ int ecx_SDOwrite(ecx_contextt *context, uint16 Slave, uint16 Index, uint8 SubInd
    boolean  NotLast;
    uint8 *hp;
 
+   /* slave must have a usable mailbox */
+   if ((context->slavelist[Slave].mbx_l < EC_MBX_MINSIZE) ||
+       (context->slavelist[Slave].mbx_l > EC_MAXMBX))
+   {
+      return 0;
+   }
    ec_clearmbx(&MbxIn);
    /* Empty slave out mailbox if something is in. Timout set to 0 */
    wkc = ecx_mbxreceive(context, Slave, (ec_mbxbuft *)&MbxIn, 0);
@@ -515,6 +539,11 @@ int ecx_SDOwrite(ecx_contextt *context, uint16 Slave, uint16 Index, uint8 SubInd
                         }
                      }
                   }
+                  /* stop if request failed or slave did not respond */
+                  if (wkc <= 0)
+                  {
+                     NotLast = FALSE;
+                  }
                   toggle = toggle ^ 0x10; /* toggle bit for segment request */
                }
             }
@@ -557,6 +586,12 @@ int ecx_RxPDO(ecx_contextt *context, uint16 Slave, uint16 RxPDOnumber, int psize
    uint8 cnt;
    uint16 framedatasize;
 
+   /* slave must have a usable mailbox */
+   if ((context->slavelist[Slave].mbx_l < EC_MBX_MINSIZE) ||
+       (context->slavelist[Slave].mbx_l > EC_MAXMBX))
+   {
+      return 0;
+   }
    ec_clearmbx(&MbxIn);
    /* Empty slave out mailbox if something is in. Timout set to 0 */
    wkc = ecx_mbxreceive(context, Slave, (ec_mbxbuft *)&MbxIn, 0);
@@ -632,7 +667,7 @@ int ecx_TxPDO(ecx_contextt *context, uint16 slave, uint16 TxPDOnumber , int *psi
              ((etohs(aSDOp->CANOpen) >> 12) == ECT_COES_TXPDO))
          {
             /* TxPDO response */
-            framedatasize = (aSDOp->MbxHeader.length - 2);
+            framedatasize = (etohs(aSDOp->MbxHeader.length) - 2);
             if (*psize >= framedatasize) /* parameter buffer big enough ? */
             {
                /* copy parameter in parameter buffer */
@@ -686,8 +721,12 @@ int ecx_readPDOassign(ecx_contextt *context, uint16 Slave, uint16 PDOassign)
    /* positive result from slave ? */
    if ((wkc > 0) && (rdat > 0))
    {
-      /* number of available sub indexes */
+      /* number of available sub indexes, subindex 0 is UINT8 (max 254) */
       nidx = rdat;
+      if (nidx > 254)
+      {
+         nidx = 254;
+      }
       bsize = 0;
       /* read all PDO's */
       for (idxloop = 1; idxloop <= nidx; idxloop++)

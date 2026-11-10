@@ -52,18 +52,18 @@ namespace kelo {
 
 struct WheelModel {
 	std::string name;
-	bool active;             // actively controlled or passive
+	bool active; /* actively controlled or passive */
 	double diameter;
 	double width;
 	double casteroffset;
-	double wheeldistance;    // [m] distance between centers of both hubwheels
+	double wheeldistance; /* [m] distance between centers of both hubwheels */
 	bool canPivot;
-	double velocitylimit;    // [rad/s] for one hubwheel
+	double velocitylimit; /* [rad/s] for one hubwheel */
 	double currentlimit;
 	double standbycurrent;
-	
+
 	WheelModel() {
-		name = "KELOdrive105";
+		name = "KD105";
 		active = true;
 		diameter = 0.105;
 		width = 0.040;
@@ -76,6 +76,5 @@ struct WheelModel {
 	}
 };
 
-} // namespace kelp
-
-#endif // WHEELMODEL_H
+} /* namespace kelo */
+#endif /* WHEELMODEL_H */

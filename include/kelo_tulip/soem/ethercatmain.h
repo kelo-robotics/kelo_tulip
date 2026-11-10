@@ -29,6 +29,8 @@ extern "C"
 #define EC_MAXIOSEGMENTS  64
 /** max. mailbox size */
 #define EC_MAXMBX         1486
+/** min. mailbox size (mailbox header + CoE header) */
+#define EC_MBX_MINSIZE    (sizeof(ec_mbxheadert) + EC_MBX_MIN_COE)
 /** max. eeprom PDO entries */
 #define EC_MAXEEPDO       0x200
 /** max. SM used */

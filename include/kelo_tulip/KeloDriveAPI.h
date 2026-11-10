@@ -44,25 +44,24 @@
 #ifndef KELOTULIP_KELODRIVEAPI_H_
 #define KELOTULIP_KELODRIVEAPI_H_
 
-// processdata structures and global user defined types
-
+/* processdata structures and global user defined types */
 #define STAT1_ENABLED1          0x0001
 #define STAT1_ENABLED2          0x0002
-#define STAT1_ENC_1_OK			0x0004
-#define STAT1_ENC_2_OK			0x0008
-#define STAT1_ENC_PIVOT_OK		0x0010
-#define STAT1_UNDERVOLTAGE		0x0020
-#define STAT1_OVERVOLTAGE		0x0040
-#define STAT1_OVERCURRENT_1		0x0080
-#define STAT1_OVERCURRENT_2		0x0100
-#define STAT1_OVERTEMP_1		0x0200
-#define STAT1_OVERTEMP_2		0x0400
+#define STAT1_ENC_1_OK          0x0004
+#define STAT1_ENC_2_OK          0x0008
+#define STAT1_ENC_PIVOT_OK      0x0010
+#define STAT1_UNDERVOLTAGE      0x0020
+#define STAT1_OVERVOLTAGE       0x0040
+#define STAT1_OVERCURRENT_1     0x0080
+#define STAT1_OVERCURRENT_2     0x0100
+#define STAT1_OVERTEMP_1        0x0200
+#define STAT1_OVERTEMP_2        0x0400
 #define STAT1_ENABLED_GRIP      0x0800
 #define STAT1_INPOS_GRIP        0x1000
 #define STAT1_OVERLOAD_GRIP     0x2000
 #define STAT1_DETECT            0x4000
 
-#define STAT2_UNUSED			0x0000
+#define STAT2_UNUSED            0x0000
 
 typedef struct PACKED{
   uint16_t      ddata;
@@ -110,52 +109,51 @@ typedef struct PACKED{
 }txpdo1_t;
 
 /* SMARTWHEEL SETPOINT MODES
- 
+
  Mode TORQUE
-   Setpoint 1		= Current in Amp for motor 1
-   Setpoint 2		= Current in Amp for motor 2
-   Upper limit 1 	= Most positive velocity (rad/s) allowed for motor 1
-   Lower limit 1  = Most negative velocity (rad/s) allowed for motor 1
-   Upper limit 2 	= Most positive velocity (rad/s) allowed for motor 2
-   Lower limit 2  = Most negative velocity (rad/s) allowed for motor 2
+   Setpoint 1       = Current in Amp for motor 1
+   Setpoint 2       = Current in Amp for motor 2
+   Upper limit 1    = Most positive velocity (rad/s) allowed for motor 1
+   Lower limit 1    = Most negative velocity (rad/s) allowed for motor 1
+   Upper limit 2    = Most positive velocity (rad/s) allowed for motor 2
+   Lower limit 2    = Most negative velocity (rad/s) allowed for motor 2
 
  Mode DTORQUE
-   Setpoint 1		= Common current in Amp
-   Setpoint 2		= Differential current in Amp
-   Upper limit 1 	= Most positive velocity (rad/s) allowed for linear motion
-   Lower limit 1  = Most negative velocity (rad/s) allowed for linear motion
-   Upper limit 2 	= Most positive velocity (rad/s) allowed for pivot motion
-   Lower limit 2  = Most negative velocity (rad/s) allowed for pivot motion
+   Setpoint 1       = Common current in Amp
+   Setpoint 2       = Differential current in Amp
+   Upper limit 1    = Most positive velocity (rad/s) allowed for linear motion
+   Lower limit 1    = Most negative velocity (rad/s) allowed for linear motion
+   Upper limit 2    = Most positive velocity (rad/s) allowed for pivot motion
+   Lower limit 2    = Most negative velocity (rad/s) allowed for pivot motion
 
  Mode VELOCITY
-   Setpoint 1		= Velocity in rad/s for motor 1
-   Setpoint 2		= Velocity in rad/s for motor 2
-   Upper limit 1 	= Most positive current (amp) allowed for motor 1
-   Lower limit 1  = Most negative current (amp) allowed for motor 1
-   Upper limit 2 	= Most positive current (amp) allowed for motor 2
-   Lower limit 2  = Most negative current (amp) allowed for motor 2
+   Setpoint 1       = Velocity in rad/s for motor 1
+   Setpoint 2       = Velocity in rad/s for motor 2
+   Upper limit 1    = Most positive current (amp) allowed for motor 1
+   Lower limit 1    = Most negative current (amp) allowed for motor 1
+   Upper limit 2    = Most positive current (amp) allowed for motor 2
+   Lower limit 2    = Most negative current (amp) allowed for motor 2
 
  Mode DVELOCITY
-   Setpoint 1		= Common velocity in rad/s
-   Setpoint 2		= Differential velocity in rad/s
-   Upper limit 1 	= Most positive current (amp) allowed for linear motion
-   Lower limit 1  = Most negative current (amp) allowed for linear motion
-   Upper limit 2 	= Most positive current (amp) allowed for pivot motion
-   Lower limit 2  = Most negative current (amp) allowed for pivot motion
+   Setpoint 1       = Common velocity in rad/s
+   Setpoint 2       = Differential velocity in rad/s
+   Upper limit 1    = Most positive current (amp) allowed for linear motion
+   Lower limit 1    = Most negative current (amp) allowed for linear motion
+   Upper limit 2    = Most positive current (amp) allowed for pivot motion
+   Lower limit 2    = Most negative current (amp) allowed for pivot motion
 
 */
-
 #define COM1_ENABLE1          0x0001
 #define COM1_ENABLE2          0x0002
-#define COM1_MODE_TORQUE	  (0x0 << 2)
-#define COM1_MODE_DTORQUE	  (0x1 << 2)
-#define COM1_MODE_VELOCITY	  (0x2 << 2)
-#define COM1_MODE_DVELOCITY	  (0x3 << 2)
-#define COM1_EMERGENCY1		  0x0010	
-#define COM1_EMERGENCY2		  0x0020
+#define COM1_MODE_TORQUE      (0x0 << 2)
+#define COM1_MODE_DTORQUE     (0x1 << 2)
+#define COM1_MODE_VELOCITY    (0x2 << 2)
+#define COM1_MODE_DVELOCITY   (0x3 << 2)
+#define COM1_EMERGENCY1       0x0010
+#define COM1_EMERGENCY2       0x0020
 #define COM1_ENABLESERVO      0x0400
 #define COM1_SERVOCLOSE       0x0800
-#define COM1_USE_TS			  0x8000
+#define COM1_USE_TS           0x8000
 
 #define COM2_MODE_VELOCITY         0x0000
 #define COM2_MODE_TORQUE           0x0001
@@ -174,6 +172,5 @@ typedef struct PACKED{
   float         limit2_n;          // Lower limit 2
   uint64_t      timestamp;         // EtherCAT timestamp (ns) setpoint execution
 }rxpdo1_t;
-
 
 #endif // KELOTULIP_KELODRIVEAPI_H_

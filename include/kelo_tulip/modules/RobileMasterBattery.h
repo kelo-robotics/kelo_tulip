@@ -46,7 +46,7 @@
 #define MODULES_ROBILEMASTERBATTERY_H
 
 #include "kelo_tulip/EtherCATModule.h"
-#include <boost/thread.hpp>
+#include "kelo_tulip/Utils.h"
 
 namespace kelo {
 
@@ -54,28 +54,28 @@ class RobileMasterBattery : public EtherCATModule {
 public:
 	RobileMasterBattery(int slaveNumber);
 	virtual ~RobileMasterBattery();
-	
+
 	bool initEtherCAT(ec_slavet* ecx_slaves, int ecx_slavecount);
 	bool initEtherCAT2(ecx_contextt* ecx_context, int ecx_slavecount);
 	bool step();
-	
+
 	const struct RobileMasterBatteryProcessDataInput* getProcessDataInput();
 
 	void resetError();
 	void shutdown(int seconds);
 	void startCharge();
 	void stopCharge();
-	
+
 	void pump(bool enablePump);
 	void dock(bool dock);
 	void undock(bool undock);
-	
+
 	float getVoltage();
-	
+
 private:
 	ec_slavet* ecx_slaves;
 	int slaveNumber;
-	
+
 	bool flagResetError;
 	bool flagShutdown;
 	bool robileCharge;
@@ -85,25 +85,24 @@ private:
 
 	bool autoResetError;
 
-	boost::posix_time::ptime pumpStartTime;
-	boost::posix_time::ptime dockStartTime;
-	boost::posix_time::ptime undockStartTime;
-		
+	Utils::Clock::time_point pumpStartTime;
+	Utils::Clock::time_point dockStartTime;
+	Utils::Clock::time_point undockStartTime;
+
 	float voltage;
 };
 
 struct __attribute__((packed)) RobileMasterBatteryProcessDataInput {
-	uint64_t TimeStamp;  	 	 // EtherCAT timestamp ms
-	uint16_t Status;     	 	 // Status bits
-	uint16_t Error;					 // Error bits: bit0:LowBAT,bit1:EMPTYFRAM,bit2:WrongFRAM,bit3:WrongCHGARGER,bit4:OverloadCHG,bit5:OverCurrentError,bit6:Watchdog
-	uint16_t Warning;				 // Warning bits:bit0:OverCurrentWarning,bit1:Shutdown
-	float    OutputCurrent;  // Total current consumption
-	float    OutputVoltage;  // System Voltage
-	float    OutputPower;    // Total power consumption of the system
-	float    AuxPortCurrent; // Current consumption at Auxiliary port
-	float    GenericData1; 	 // Generic data, might be used for different purposes
-	uint32_t  GenericData2;	 // Generic data, might be used for different purposes
-	
+	uint64_t TimeStamp; /* EtherCAT timestamp ms */
+	uint16_t Status; /* Status bits */
+	uint16_t Error; /* Error bits: bit0:LowBAT,bit1:EMPTYFRAM,bit2:WrongFRAM,bit3:WrongCHGARGER,bit4:OverloadCHG,bit5:OverCurrentError,bit6:Watchdog */
+	uint16_t Warning; /* Warning bits:bit0:OverCurrentWarning,bit1:Shutdown */
+	float    OutputCurrent; /* Total current consumption */
+	float    OutputVoltage; /* System Voltage */
+	float    OutputPower; /* Total power consumption of the system */
+	float    AuxPortCurrent; /* Current consumption at Auxiliary port */
+	float    GenericData1; /* Generic data, might be used for different purposes */
+	uint32_t  GenericData2; /* Generic data, might be used for different purposes */
 	uint16_t bmsm_PwrDeviceId;
 	uint16_t bmsm_Status;
 	float    bmsm_Voltage;
@@ -122,6 +121,5 @@ struct __attribute__((packed)) RobileMasterBatteryProcessDataOutput {
   uint16_t      PwrDeviceId;
 };
 
-} // namespace kelp
-
-#endif // MODULES_ROBILEMASTERBATTERY_H
+} /* namespace kelo */
+#endif /* MODULES_ROBILEMASTERBATTERY_H */

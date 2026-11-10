@@ -56,4 +56,4 @@ bool EtherCATModuleROS::step() {
 	return true;
 }
 
-} //namespace kelo
+} /* namespace kelo */

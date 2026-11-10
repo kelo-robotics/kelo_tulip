@@ -714,12 +714,16 @@ int ecx_inframe(ecx_portt *port, int idx, int stacknumber, int timeout)
        netMblkOffsetToBufCopy(pMblk, ETH_HEADERSIZE,(void *) rxbuf,
                              (*stack->txbuflength)[idx] - ETH_HEADERSIZE, NULL);
 
-       /* return WKC */
-       rval = ((*rxbuf)[l] + ((uint16)((*rxbuf)[l + 1]) << 8));
-       /* mark as completed */
-       (*stack->rxbufstat)[idx] = EC_BUF_COMPLETE;
-       /* store MAC source word 1 for redundant routing info */
-       (*stack->rxsa)[idx] = ntohs(ehp->sa1);
+       /* drop frame if wkc offset is outside the buffer */
+       if (l <= EC_BUFSIZE - 2)
+       {
+          /* return WKC */
+          rval = ((*rxbuf)[l] + ((uint16)((*rxbuf)[l + 1]) << 8));
+          /* mark as completed */
+          (*stack->rxbufstat)[idx] = EC_BUF_COMPLETE;
+          /* store MAC source word 1 for redundant routing info */
+          (*stack->rxsa)[idx] = ntohs(ehp->sa1);
+       }
        netMblkClChainFree(pMblk);
        port->pktDev.rx_count++;
    }

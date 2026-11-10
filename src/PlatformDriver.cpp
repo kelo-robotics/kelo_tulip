@@ -44,6 +44,9 @@
 #include "kelo_tulip/PlatformDriver.h"
 #include <iostream>
 
+/* SOEM headers use anonymous structs (valid C11, a compiler extension in C++) */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wpedantic"
 extern "C" {
 #include "kelo_tulip/soem/ethercat.h"
 #include "kelo_tulip/soem/ethercattype.h"
@@ -55,6 +58,7 @@ extern "C" {
 #include "kelo_tulip/soem/ethercatdc.h"
 #include "kelo_tulip/soem/ethercatprint.h"
 }
+#pragma GCC diagnostic pop
 
 namespace kelo {
 
@@ -62,51 +66,64 @@ PlatformDriver::PlatformDriver(const std::vector<WheelConfig>& wheelConfigs, con
 	: wheelConfigs(wheelConfigs)
 	, wheelData(wheelData)
 {
-	if (wheelConfigs.size() != wheelData.size()) { // should not happen
+	if (wheelConfigs.size() != wheelData.size()) { /* should not happen */
 		std::cout << "Error: wheel data structs have inconsistent size\n";
 	}
 
 	nWheels = wheelConfigs.size();
 	wheelEnabled.resize(nWheels, true);
 
-	// controller parameters
-	maxvlin = 1.5;
-	maxva = 1.0;
-	maxvlinacc = 0.0025; // per msec, same value for dec
-	maxangleacc = 0.01; // at vlin=0, per msec, same value for dec
-	maxvaacc = 0.01; // per msec, same value for dec
-	
-	initTolerance = 30;
-	initCounter = 0;
-	
-	// status variables
+	/* status variables */
 	state = DRIVER_STATE_INIT;
 	statusError = false;
 	timestampError = false;
 	canChangeActive = false;
 	showedMessageChangeActive = false;
 	stepCount = 0;
+	initTolerance = 30;
+	initCounter = 0;
 
 	wheelsetpointmin = 0.01;
-	wheelsetpointmax = 35.0;
+	encCalibrationTolerance = 20.0; /* about 1 m of driving on a KD105 */
+	absEncoderTravel1.resize(nWheels, 0.0);
+	absEncoderTravel2.resize(nWheels, 0.0);
 
 	current_ts = 0;
 	swErrorCount = 0;
 	ethercatWkcError = false;
-
 	flagReconnectSlave = false;
 
-	encoderInitialized = false;
-	encCalibrationTolerance = 20.0;
-	sum_encoder.resize(nWheels, std::vector<double> (2, 0));
-	abs_sum_encoder.resize(nWheels, std::vector<double> (2, 0));
-	prev_encoder.resize(nWheels, std::vector<double> (2, 0));
 	wheel_setpoint_ts.resize(nWheels, 0);
 	wheel_sensor_ts.resize(nWheels, 0);
 	processData.resize(nWheels);
 	lastProcessData.resize(nWheels);
 
 	velocityPlatformController.initialise(wheelConfigs);
+	odometry.initialize(wheelConfigs);
+
+	/* recovery behavior */
+	wheelRecoveryEnabled = true;
+	wheelState.resize(nWheels, WHEEL_NORMAL_OPERATION);
+	recoveryAttempt.resize(nWheels, 0);
+
+	/* start the timers now, not at the clock epoch: otherwise the attempt
+	 * counter is reset right at the first recovery, and a wheel that is already
+	 * in error when the driver becomes active skips the tLatchErrorStatus
+	 * debounce */
+	Utils::Clock::time_point now = Utils::Clock::now();
+	lastWheelStateEntry.resize(nWheels, now);
+	lastRecoveryAttempt.resize(nWheels, now);
+	lastNormalStatus.resize(nWheels, now);
+	lastTimestampCheck = now;
+	odomEncoder.assign(nWheels, std::vector<double>(3, 0.0));
+	odomVelocity.assign(nWheels, std::vector<double>(3, 0.0));
+	odomTs.assign(nWheels, 0);
+	maxRecoveryAttempts = 10;
+	tRecoveryDisable = 10.0; /* milliseconds */
+	tRecoveryReenable = 1.0; /* milliseconds */
+	tRecoveryRetry = 100.0; /* milliseconds */
+	tRecoveryCounterReset = 30000.0; /* milliseconds */
+	tLatchErrorStatus = 10.0; /* milliseconds */
 }
 
 PlatformDriver::~PlatformDriver() {
@@ -128,7 +145,7 @@ bool PlatformDriver::initEtherCAT(ec_slavet* ecx_slaves, int ecx_slavecount) {
 	for (unsigned int i = 0; i < wheelConfigs.size(); i++) {
 		int slave = wheelConfigs[i].ethercatNumber;
 		std::cout << "Wheel #" << i << " is slave #" << slave << std::endl; 
-		if (slave > ecx_slavecount) { // slaves start index 1
+		if (slave > ecx_slavecount) { /* slaves start index 1 */
 			std::cout << "Found only " << ecx_slavecount << " EtherCAT slaves, but config requires at least " << slave << std::endl; 
 			return false;
 		}
@@ -149,12 +166,38 @@ bool PlatformDriver::step() {
 	for (int i = 0; i < nWheels; i++)
 		processData[i] = *getWheelProcessData(i);
 
-	// TODO check if should take timestamp differently, or from each wheel separately
+	/* accumulate how far each hub wheel has turned, for the unreferenced wheel
+	 * check */
+	if (stepCount > 1) {
+		for (int i = 0; i < nWheels; i++) {
+			absEncoderTravel1[i] += fabs(Utils::clipAngle(processData[i].encoder_1 - lastProcessData[i].encoder_1));
+			absEncoderTravel2[i] += fabs(Utils::clipAngle(processData[i].encoder_2 - lastProcessData[i].encoder_2));
+		}
+	}
+
+	/* TODO check if should take timestamp differently, or from each wheel
+	 * separately */
 	if (nWheels > 0)
-		current_ts = processData[0].sensor_ts; // TODO: atleast use firstWheel
-	
+		current_ts = processData[0].sensor_ts; /* TODO: atleast use firstWheel */
+	/* the timestamp check runs here, once per period */
+	Utils::Clock::time_point now = Utils::Clock::now();
+	updateOdometry();
+
+	if (wheelResetRequested.exchange(false)) {
+		resetFailedWheels();
+		for (int i = 0; i < nWheels; i++) {
+			wheel_sensor_ts[i] = processData[i].sensor_ts;
+			wheel_setpoint_ts[i] = processData[i].setpoint_ts;
+			wheelData[i].errorTimestamp = false;
+		}
+		timestampError = false;
+		lastTimestampCheck = now;
+	} else if (Utils::elapsedMs(lastTimestampCheck, now) >= timestampCheckPeriodMs) {
+		checkSmartwheelTimestamp();
+		lastTimestampCheck = now;
+	}
+
 	updateStatusError();
-	updateEncoders();
 
 	switch (state) {
 		case DRIVER_STATE_INIT:   return stepInit();
@@ -168,7 +211,7 @@ bool PlatformDriver::step() {
 	return true;
 }
 
-// in state init: wait and don't move until all wheels are enabled
+/* in state init: wait and don't move until all wheels are enabled */
 bool PlatformDriver::stepInit() {
 	doStop();
 
@@ -176,18 +219,18 @@ bool PlatformDriver::stepInit() {
 	for (int wheel = 0; wheel < nWheels; wheel++)
 		if (!hasWheelStatusEnabled(wheel) || hasWheelStatusError(wheel))
 			ready = false;
-	
+
 	if (ready) {
 		state = DRIVER_STATE_READY;
 		std::cout << "PlatformDriver from INIT to READY" << std::endl;
 		resetErrorFlags();
 	}
-		
+
 	if (stepCount > 500 && !ready) {
 		std::cout << "Stopping platform driver, because wheels don't become ready." << std::endl;
 		return false;
 	}
-	
+
 	return true;
 }
 
@@ -202,7 +245,7 @@ bool PlatformDriver::stepReady() {
 		else if (!showedMessageChangeActive) {
 			std::cout << "platform driver is ready, but waiting for signal to become active." << std::endl;
 			showedMessageChangeActive = true;
-		}		
+		}
 	}
 
 	return true;
@@ -214,57 +257,10 @@ bool PlatformDriver::stepActive() {
 }
 
 bool PlatformDriver::stepError() {
-	// could check some condition if error has been resolved and change to ready state
+	/* could check some condition if error has been resolved and change to ready
+	 * state */
 	doStop();
 	return true;
-}
-
-void PlatformDriver::setTargetVelocity(double vx, double vy, double va) {
-	velocityPlatformController.setPlatformTargetVelocity(vx, vy, va);
-}
-
-void PlatformDriver::setCanChangeActive() {
-	canChangeActive = true;
-}
-
-void PlatformDriver::setMaxvlin(double x) {
-	maxvlin = x;
-	velocityPlatformController.setPlatformMaxLinVelocity(x);
-}
-
-double PlatformDriver::getMaxvlin() {
-	return maxvlin;
-}
-
-void PlatformDriver::setMaxva(double x) {
-	maxva = x;
-	velocityPlatformController.setPlatformMaxAngVelocity(x);
-}
-
-double PlatformDriver::getMaxva() {
-	return maxva;
-}
-
-void PlatformDriver::setMaxvlinacc(double x) {
-	maxvlinacc = x;
-	velocityPlatformController.setPlatformMaxLinAcceleration(x);
-}
-
-void PlatformDriver::setMaxangleacc(double x) {
-	maxangleacc = x;
-}
-
-void PlatformDriver::setMaxvaacc(double x) {
-	maxvaacc = x;
-	velocityPlatformController.setPlatformMaxAngAcceleration(x);
-}
-
-void PlatformDriver::setMaxvlindec(double x) {
-	velocityPlatformController.setPlatformMaxLinDeceleration(x);
-}
-
-void PlatformDriver::setMaxvadec(double x) {
-	velocityPlatformController.setPlatformMaxAngDeceleration(x);
 }
 
 void PlatformDriver::reconnectSlave(int slave) {
@@ -272,28 +268,19 @@ void PlatformDriver::reconnectSlave(int slave) {
 }
 
 txpdo1_t* PlatformDriver::getWheelProcessData(unsigned int wheel) {
-	// TODO: thread synchronization
+	/* TODO: thread synchronization */
 	int slave = wheelConfigs[wheel].ethercatNumber;
 	return (txpdo1_t*) ecx_slaves[slave].inputs;
 }
 
 void PlatformDriver::setWheelProcessData(unsigned int wheel, rxpdo1_t* data) {
-	// TODO: thread synchronization
+	/* TODO: thread synchronization */
 	int slave = wheelConfigs[wheel].ethercatNumber;
 	rxpdo1_t* ecData = (rxpdo1_t*) ecx_slaves[slave].outputs;
 	*ecData = *data;
 }
 
-std::vector<double> PlatformDriver::getEncoderValue(int idx) {
-	if (idx < 0 || idx >= nWheels) {
-		std::cout << "Failed to return encoder value. Encoder index does not match" << std::endl;
-		return std::vector<double>();
-	}
-	
-	return sum_encoder[idx];
-}
-
-const	WheelData* PlatformDriver::getWheelData(unsigned int wheel) {
+const WheelData* PlatformDriver::getWheelData(unsigned int wheel) {
 	return &wheelData[wheel];
 }
 
@@ -311,9 +298,11 @@ bool PlatformDriver::hasWheelStatusError(unsigned int wheel) {
 	int status1 = processData[wheel].status1;
 	int status2 = processData[wheel].status2;
 
-	//return (status1 != STATUS1a && status1 != STATUS1b && status1 != STATUS1disabled) || (status2 != STATUS2);
+	/* return (status1 != STATUS1a && status1 != STATUS1b && status1 != STATUS1disabled) || (status2 != STATUS2);
+	 * an unreferenced wheel (status2 != STATUS2) is only an error once both of its hub wheels have turned enough */
 	return (status1 != STATUS1a && status1 != STATUS1b && status1 != STATUS1disabled) ||
-	       (status2 != STATUS2 && abs_sum_encoder[wheel][0] > encCalibrationTolerance && abs_sum_encoder[wheel][1] > encCalibrationTolerance);
+			(status2 != STATUS2 && absEncoderTravel1[wheel] > encCalibrationTolerance &&
+			 absEncoderTravel2[wheel] > encCalibrationTolerance);
 }
 
 void PlatformDriver::updateStatusError() {
@@ -327,7 +316,11 @@ void PlatformDriver::updateStatusError() {
 			}
 		}
 
-		if (!hasWheelStatusEnabled(i) && state != DRIVER_STATE_INIT) {
+		/* during recovery the wheel is disabled on purpose */
+		bool inRecovery = wheelState[i] == WHEEL_STATUS_RECOVERY_SENDING_DISABLE ||
+				wheelState[i] == WHEEL_STATUS_RECOVERY_SENDING_ENABLE ||
+				wheelState[i] == WHEEL_STATUS_RECOVERY_WAITIING_FOR_NORMAL_OPERATION;
+		if (!hasWheelStatusEnabled(i) && state != DRIVER_STATE_INIT && !inRecovery) {
 			int s1 = processData[i].status1;
 			int s2 = processData[i].status2;		
 			if (!statusError) {
@@ -340,10 +333,6 @@ void PlatformDriver::updateStatusError() {
 
 int PlatformDriver::getDriverStatus() {
 	int status = (int) state;
-
-	int errorTimestampCrit = checkSmartwheelTimestamp();
-	if (errorTimestampCrit == 3)
-		status = DRIVER_STATE_ERROR;
 
 	if (timestampError)
 		status |= DRIVER_ERROR_TIMESTAMP;
@@ -362,11 +351,23 @@ void PlatformDriver::resetErrorFlags() {
 	statusError = false;
 	timestampError = false;
 
+	/* timestamps and failed wheels are reset by the EtherCAT thread, see step() */
+	wheelResetRequested = true;
+}
+
+/* Retries the wheels in WHEEL_FAILURE, see resetErrorFlags(). */
+void PlatformDriver::resetFailedWheels() {
+	Utils::Clock::time_point now = Utils::Clock::now();
 	for (int i = 0; i < nWheels; i++) {
-		txpdo1_t* swData = getWheelProcessData(i);
-		wheel_sensor_ts[i] = swData->sensor_ts;
-		wheel_setpoint_ts[i] = swData->setpoint_ts;
+		if (wheelState[i] == WHEEL_FAILURE) {
+			std::cout << "Wheel " << i << " failure reset, enabling again" << std::endl;
+			wheelState[i] = WHEEL_STATUS_RECOVERY_SENDING_ENABLE;
+			recoveryAttempt[i] = 0;
+			lastWheelStateEntry[i] = now;
+			lastRecoveryAttempt[i] = now;
+		}
 	}
+	statusError = false;
 }
 
 void PlatformDriver::setWheelsEnable(std::vector<int> values) {
@@ -374,7 +375,7 @@ void PlatformDriver::setWheelsEnable(std::vector<int> values) {
 		std::cout << "Number of wheels do not match. Ignoring enable command" << std::endl;
 		return;
 	}
-	
+
 	for (int i = 0; i < (int)wheelEnabled.size(); i++) {
 		if (values[i] == 1)
 			wheelEnabled[i] = true;
@@ -411,7 +412,7 @@ int PlatformDriver::checkSmartwheelTimestamp() {
 
 		swOK = swOK & !error;
 	}
-	
+
 	int result = 4;
 	if (swOK) {
 		result = 2;
@@ -432,54 +433,12 @@ void PlatformDriver::SetState(int wheel, uint16_t state) {
 	std::cout << " SetState done." << std::endl;
 }
 
-void PlatformDriver::updateEncoders() {
-	if(!encoderInitialized) {
-		for (int i = 0; i < nWheels; i++) {
-			txpdo1_t* wData = getWheelProcessData(i);
-			prev_encoder[i][0] = wData->encoder_1;
-			prev_encoder[i][1] = wData->encoder_2;
-		}
-		encoderInitialized = true;
-	}
-	
-	//count accumulative encoder value
-	for (int i = 0; i < nWheels; i++) {
-		txpdo1_t* wData = getWheelProcessData(i);
-		double curr_encoder1 = wData->encoder_1;
-		double curr_encoder2 = wData->encoder_2;
-		if (fabs(curr_encoder1 - prev_encoder[i][0]) > M_PI) {
-			if (curr_encoder1 < prev_encoder[i][0]) {
-				sum_encoder[i][0] += curr_encoder1 - prev_encoder[i][0] + 2 * M_PI;
-				abs_sum_encoder[i][0] += fabs(curr_encoder1 - prev_encoder[i][0] + 2 * M_PI);
-			} else {
-				sum_encoder[i][0] += curr_encoder1 - prev_encoder[i][0] - 2 * M_PI;
-				abs_sum_encoder[i][0] += fabs(curr_encoder1 - prev_encoder[i][0] - 2 * M_PI);
-			}
-		} else {
-			sum_encoder[i][0] += curr_encoder1 - prev_encoder[i][0];
-			abs_sum_encoder[i][0] += fabs(curr_encoder1 - prev_encoder[i][0]);
-		}
-			
-		if (fabs(curr_encoder2 - prev_encoder[i][1]) > M_PI) {
-			if (curr_encoder2 < prev_encoder[i][1]) {
-				sum_encoder[i][1] += curr_encoder2 - prev_encoder[i][1] + 2 * M_PI;
-				abs_sum_encoder[i][1] += fabs(curr_encoder2 - prev_encoder[i][1] + 2 * M_PI);
-			} else {
-				sum_encoder[i][1] += curr_encoder2 - prev_encoder[i][1] - 2 * M_PI;
-				abs_sum_encoder[i][1] += fabs(curr_encoder2 - prev_encoder[i][1] - 2 * M_PI);
-			}
-		} else {
-			sum_encoder[i][1] += curr_encoder2 - prev_encoder[i][1];
-			abs_sum_encoder[i][1] += fabs(curr_encoder2 - prev_encoder[i][1]);
-		}
-		prev_encoder[i][0] = curr_encoder1;
-		prev_encoder[i][1] = curr_encoder2;
-	}
-}
-
 void PlatformDriver::doStop() {
+	/* not active: whatever the wheels compensated no longer applies */
+	velocityPlatformController.resetNullSpaceCorrection();
+
 	rxpdo1_t rxdata;
-	rxdata.timestamp = current_ts + 100 * 1000; // TODO
+	rxdata.timestamp = current_ts + 100 * 1000; /* TODO */
 	rxdata.setpoint1 = 0;
 	rxdata.setpoint2 = 0;
 
@@ -488,10 +447,11 @@ void PlatformDriver::doStop() {
 			rxdata.command1 = COM1_ENABLE1 | COM1_ENABLE2 | COM1_MODE_VELOCITY;
 		else {
 			rxdata.command1 = COM1_MODE_VELOCITY;
-		    initCounter++;
+			initCounter++;
 			resetErrorFlags();
 		}
 		rxdata.command2 = COM2_MODE_VELOCITY;
+
 		rxdata.limit1_p = wheelConfigs[i].model.standbycurrent;
 		rxdata.limit1_n = -wheelConfigs[i].model.standbycurrent;
 		rxdata.limit2_p = wheelConfigs[i].model.standbycurrent;
@@ -504,33 +464,71 @@ void PlatformDriver::doStop() {
 void PlatformDriver::doControl() {
 	/* initialise struct to be sent to wheels */
 	rxpdo1_t rxdata;
-	rxdata.timestamp = current_ts + 100 * 1000; // TODO
+	rxdata.timestamp = current_ts + 100 * 1000; /* TODO */
 	rxdata.setpoint1 = 0;
 	rxdata.setpoint2 = 0;
 
-	// update desired velocity of platform, based on target velocity and velocity ramps
+	/* update desired velocity of platform, based on target velocity and
+	 * velocity ramps */
+	checkCommandTimeout();
+
+	/* pivot_steer: hold the speed until the units point the right way */
+	std::vector<float> pivot(nWheels), targetL(nWheels), targetR(nWheels), currentL(nWheels), currentR(nWheels);
+	for (int i = 0; i < nWheels; i++)
+		pivot[i] = getWheelProcessData(i)->encoder_pivot;
+	velocityPlatformController.updateAlignment(pivot);
+
 	velocityPlatformController.calculatePlatformRampedVelocities();
-	
+
+	/* wheel target velocities and measured currents, left/right wheel, positive
+	 * = forward, the currents per currentlimit of the model */
 	for (int i = 0; i < nWheels; i++) {
+		txpdo1_t* wheel_data = getWheelProcessData(i);
+		velocityPlatformController.calculateWheelTargetVelocity(i, pivot[i], targetL[i], targetR[i]);
+		float scale = wheelConfigs[i].model.currentlimit > 0.0 ? 1.0f / wheelConfigs[i].model.currentlimit : 1.0f;
+		if (wheelConfigs[i].reverseVelocity) {
+			currentL[i] = scale * wheel_data->current_2_q;
+			currentR[i] = -scale * wheel_data->current_1_q;
+		} else {
+			currentL[i] = scale * wheel_data->current_1_q;
+			currentR[i] = -scale * wheel_data->current_2_q;
+		}
+	}
+
+	/* let the wheels give way to each other instead of fighting */
+	velocityPlatformController.applyNullSpaceCorrection(pivot, currentL, currentR, odometry.getOdometryPose(), targetL, targetR);
+
+	/* the current window narrows to the standby value as the platform stops */
+	double standstill = velocityPlatformController.getStandstillWeight();
+
+	for (int i = 0; i < nWheels; i++) {
+		if (wheelRecoveryEnabled)
+			doWheelCheckAndRecovery(i);
+
 		if (wheelEnabled[i])
 			rxdata.command1 = COM1_ENABLE1 | COM1_ENABLE2 | COM1_MODE_VELOCITY;
 		else
 			rxdata.command1 = COM1_MODE_VELOCITY;
-		
-		rxdata.command2 = COM2_MODE_VELOCITY;
-		rxdata.limit1_p = wheelConfigs[i].model.currentlimit;
-		rxdata.limit1_n = -wheelConfigs[i].model.currentlimit;
-		rxdata.limit2_p = wheelConfigs[i].model.currentlimit;
-		rxdata.limit2_n = -wheelConfigs[i].model.currentlimit;
 
-		txpdo1_t* wheel_data = getWheelProcessData(i);
+		rxdata.command2 = COM2_MODE_VELOCITY;
+
+		double limit = standstill * wheelConfigs[i].model.standbycurrent
+		               + (1.0 - standstill) * wheelConfigs[i].model.currentlimit;
+		rxdata.limit1_p = limit;
+		rxdata.limit1_n = -limit;
+		rxdata.limit2_p = limit;
+		rxdata.limit2_n = -limit;
 
 		float setpoint1, setpoint2;
 
-		/* calculate wheel target velocity */
-		velocityPlatformController.calculateWheelTargetVelocity(i, wheel_data->encoder_pivot,
-                                                                setpoint2, setpoint1);
-		setpoint2 *= -1; // because of inverted frame
+		/* map the wheels to the motors */
+		if (wheelConfigs[i].reverseVelocity) {
+			setpoint1 = -targetR[i];
+			setpoint2 = targetL[i];
+		} else {
+			setpoint1 = targetL[i];
+			setpoint2 = -targetR[i];
+		}
 
 		/* avoid sending close to zero values */
 		if ( fabs(setpoint1) < wheelsetpointmin )
@@ -543,15 +541,225 @@ void PlatformDriver::doControl() {
 		}
 
 		/* avoid sending very large values */
-		setpoint1 = Utils::clip(setpoint1, wheelsetpointmax, -wheelsetpointmax);
-		setpoint2 = Utils::clip(setpoint2, wheelsetpointmax, -wheelsetpointmax);
+		setpoint1 = Utils::clip(setpoint1, wheelConfigs[i].model.velocitylimit, -wheelConfigs[i].model.velocitylimit);
+		setpoint2 = Utils::clip(setpoint2, wheelConfigs[i].model.velocitylimit, -wheelConfigs[i].model.velocitylimit);
 
 		/* send calculated target velocity values to EtherCAT */
 		rxdata.setpoint1 = setpoint1;
 		rxdata.setpoint2 = setpoint2;
-		
+
 		setWheelProcessData(i, &rxdata);
 	}
 }
 
-} //namespace kelo
+void PlatformDriver::doWheelCheckAndRecovery(unsigned int wheel) {
+	Utils::Clock::time_point now = Utils::Clock::now();
+	double tStateMs = Utils::elapsedMs(lastWheelStateEntry[wheel], now);
+	double tLastRecoveryMs = Utils::elapsedMs(lastRecoveryAttempt[wheel], now);
+	double tErrorDetectionMs = Utils::elapsedMs(lastNormalStatus[wheel], now);
+
+	switch (wheelState[wheel]) {
+		case WHEEL_NORMAL_OPERATION:
+			if ((processData[wheel].status1 == 60 && processData[wheel].status2 == 2051) && wheelEnabled[wheel]) {
+				if (tErrorDetectionMs > tLatchErrorStatus) {
+					recoveryAttempt[wheel]++;
+					if(recoveryAttempt[wheel] <= maxRecoveryAttempts) {
+						std::cout << "Start wheel " << wheel << " recovery" << std::endl;
+						wheelState[wheel] = WHEEL_STATUS_RECOVERY_SENDING_DISABLE; /* state in next cycle */
+						lastWheelStateEntry[wheel] = now;
+						lastRecoveryAttempt[wheel] = now;
+					} else {
+						std::cout << "Wheel " << wheel << " could not be recovered. Stopping operation" << std::endl;
+						wheelState[wheel] = WHEEL_FAILURE;
+						lastWheelStateEntry[wheel] = now;
+					}
+				}
+			} else {
+				lastNormalStatus[wheel] = now;
+			}
+
+			/* after long enough normal operation the attempts are forgotten,
+			 * which makes the recovery escalate only within one spell of
+			 * trouble */
+			if(tLastRecoveryMs > tRecoveryCounterReset) {
+				if (recoveryAttempt[wheel] > 0) {
+					std::cout << "Wheel " << wheel << " recovery attempts are reset to 0." << std::endl;
+					recoveryAttempt[wheel] = 0;
+				}
+			}
+			break;
+
+		case WHEEL_FAILURE:
+			/* stop trying to re-enable the wheel */
+			wheelEnabled[wheel] = false;
+			break;
+
+		case WHEEL_STATUS_RECOVERY_SENDING_DISABLE:
+			wheelEnabled[wheel] = false;
+
+			if(tStateMs > tRecoveryDisable) {
+				wheelState[wheel] = WHEEL_STATUS_RECOVERY_SENDING_ENABLE;
+				lastWheelStateEntry[wheel] = now;
+			}
+			break;
+
+		case WHEEL_STATUS_RECOVERY_SENDING_ENABLE:
+			wheelEnabled[wheel] = true;
+
+			if(tStateMs > tRecoveryReenable) {
+				wheelState[wheel] = WHEEL_STATUS_RECOVERY_WAITIING_FOR_NORMAL_OPERATION;
+				lastWheelStateEntry[wheel] = now;
+			}
+			break;
+
+		case WHEEL_STATUS_RECOVERY_WAITIING_FOR_NORMAL_OPERATION:
+			if ((processData[wheel].status1 != 63 || processData[wheel].status2 != 2051) && wheelEnabled[wheel]) {
+				if(tStateMs > tRecoveryRetry)
+				{
+					std::cout << "Wheel " << wheel << " recovery failed" << std::endl;
+					wheelState[wheel] = WHEEL_NORMAL_OPERATION;
+					lastWheelStateEntry[wheel]  = now;
+				}
+			} else {
+				std::cout << "Wheel " << wheel << " recovery successful" << std::endl;
+				wheelState[wheel] = WHEEL_NORMAL_OPERATION;
+				lastWheelStateEntry[wheel] = now;
+			}
+			break;
+
+		default:
+			break;
+	}
+}
+
+void PlatformDriver::updateOdometry() {
+	for (int i = 0; i < nWheels; i++) {
+		const txpdo1_t& swData = processData[i];
+		odomTs[i] = swData.sensor_ts;
+		if (wheelConfigs[i].reverseVelocity) {
+			odomEncoder[i][0] = swData.encoder_2;
+			odomEncoder[i][1] = swData.encoder_1;
+			odomVelocity[i][0] = swData.velocity_2;
+			odomVelocity[i][1] = swData.velocity_1;
+		} else {
+			odomEncoder[i][0] = swData.encoder_1;
+			odomEncoder[i][1] = swData.encoder_2;
+			odomVelocity[i][0] = swData.velocity_1;
+			odomVelocity[i][1] = swData.velocity_2;
+		}
+		odomEncoder[i][2] = swData.encoder_pivot;
+		odomVelocity[i][2] = swData.velocity_pivot;
+	}
+	odometry.updateOdometry(odomEncoder, odomVelocity, odomTs);
+}
+
+void PlatformDriver::setOdometryPoseIntegrationMethod(std::string method) {
+	odometry.setOdometryPoseIntegrationMethod(method);
+}
+
+void PlatformDriver::setOdometryVelocityCalculationMethod(std::string method) {
+	odometry.setOdometryVelocityCalculationMethod(method);
+}
+
+void PlatformDriver::setOdometryVelocityFilterTime(double seconds) {
+	odometry.setVelocityFilterTime(seconds);
+}
+
+std::vector<double> PlatformDriver::getOdometryVelocity() {
+	return odometry.getOdometryVelocity();
+}
+
+std::vector<double> PlatformDriver::getOdometryPose() {
+	return odometry.getOdometryPose();
+}
+
+void PlatformDriver::setCanChangeActive() {
+	canChangeActive = true;
+}
+
+void PlatformDriver::setTargetVelocity(double vx, double vy, double va) {
+	lastCommand = Utils::Clock::now().time_since_epoch().count();
+	velocityPlatformController.setPlatformTargetVelocity(vx, vy, va);
+}
+
+void PlatformDriver::setNullSpaceGain(double gain) {
+	velocityPlatformController.setNullSpaceGain(gain);
+}
+
+void PlatformDriver::setStandstillHoldGain(double gain) {
+	velocityPlatformController.setStandstillHoldGain(gain);
+}
+
+double PlatformDriver::getInternalCurrentNorm() {
+	return velocityPlatformController.getInternalCurrentNorm();
+}
+
+void PlatformDriver::setAlignmentRelease(double radians) {
+	velocityPlatformController.setAlignmentRelease(radians);
+}
+
+double PlatformDriver::getAlignment() {
+	return velocityPlatformController.getAlignment();
+}
+
+void PlatformDriver::setCommandTimeout(double seconds) {
+	commandTimeout = seconds;
+}
+
+/* The command watchdog, see setCommandTimeout(). */
+void PlatformDriver::checkCommandTimeout() {
+	double timeout = commandTimeout;
+	Utils::Clock::rep last = lastCommand;
+	if (timeout <= 0.0 || last == 0)
+		return;
+
+	Utils::Clock::time_point lastTime{Utils::Clock::duration(last)};
+	bool expired = Utils::elapsedMs(lastTime, Utils::Clock::now()) > timeout * 1000.0;
+	if (expired && !commandTimedOut) {
+		std::cout << "No velocity command for " << timeout << " s, stopping the platform" << std::endl;
+		velocityPlatformController.setPlatformTargetVelocity(0, 0, 0);
+	}
+	commandTimedOut = expired;
+}
+
+void PlatformDriver::setControlMethod(std::string method) {
+	velocityPlatformController.setControlMethod(method);
+}
+
+void PlatformDriver::setWheelRecoveryEnabled(bool enable) {
+	wheelRecoveryEnabled = enable;
+}
+
+std::vector<float> PlatformDriver::getMaxVel() {
+	return velocityPlatformController.getMaxVel();
+}
+
+std::vector<float> PlatformDriver::getMinVel() {
+	return velocityPlatformController.getMinVel();
+}
+
+std::vector<float> PlatformDriver::getMaxAcc() {
+	return velocityPlatformController.getMaxAcc();
+}
+
+std::vector<float> PlatformDriver::getMaxDec() {
+	return velocityPlatformController.getMaxDec();
+}
+
+void PlatformDriver::setMaxVel(std::vector<float> vel) {
+	velocityPlatformController.setMaxVel(vel);
+}
+
+void PlatformDriver::setMinVel(std::vector<float> vel) {
+	velocityPlatformController.setMinVel(vel);
+}
+
+void PlatformDriver::setMaxAcc(std::vector<float> acc) {
+	velocityPlatformController.setMaxAcc(acc);
+}
+
+void PlatformDriver::setMaxDec(std::vector<float> dec) {
+	velocityPlatformController.setMaxDec(dec);
+}
+
+} /* namespace kelo */

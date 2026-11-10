@@ -44,12 +44,16 @@
 #ifndef ETHERCATMODULE_H
 #define ETHERCATMODULE_H
 
+/* SOEM headers use anonymous structs (valid C11, a compiler extension in C++) */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wpedantic"
 extern "C" {
 #include "kelo_tulip/soem/ethercattype.h"
 #include "nicdrv.h"
 #include "kelo_tulip/soem/ethercatbase.h"
 #include "kelo_tulip/soem/ethercatmain.h"
 }
+#pragma GCC diagnostic pop
 
 namespace kelo {
 
@@ -57,12 +61,11 @@ class EtherCATModule {
 public:
 	EtherCATModule();
 	virtual ~EtherCATModule();
-	
+
 	virtual bool initEtherCAT(ec_slavet* ecx_slaves, int ecx_slavecount) = 0;
 	virtual bool initEtherCAT2(ecx_contextt* ecx_context, int ecx_slavecount) = 0;
 	virtual bool step() = 0;
 };
 
-} // namespace kelp
-
-#endif // ETHERCATMODULE_H
+} /* namespace kelo */
+#endif /* ETHERCATMODULE_H */

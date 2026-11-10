@@ -46,7 +46,7 @@
 #include "kelo_tulip/modules/RobileMasterBatteryROS.h"
 #include "rclcpp/rclcpp.hpp"
 
-// create and configure one module
+/* create and configure one module */
 kelo::EtherCATModuleROS* createModule(rclcpp::Node::SharedPtr nh, std::string moduleType, std::string moduleName, std::string configTag) {
 	kelo::EtherCATModuleROS* module = NULL;	
 	if (moduleType == "robile_master_battery") {
@@ -63,23 +63,15 @@ kelo::EtherCATModuleROS* createModule(rclcpp::Node::SharedPtr nh, std::string mo
 		return NULL;
 	}
 
-	// Initialize module and if not possible, delete it.
+	/* Initialize module and if not possible, delete it. */
 	if (!module->init(nh, configTag)) {
 		std::cout << "Failed to initialize module " << moduleName << "." << std::endl;
 		delete module;
 		return NULL;
 	}
-	
+
 	return module;
 }
-
-/*
-// step through all modules
-void stepModules(const rclcpp::TimerEvent&) {
-		for (size_t i = 0; i < rosModules.size(); i++)
-			rosModules[i]->step();
-}
-*/
 
 int main (int argc, char** argv)
 {
@@ -90,10 +82,12 @@ int main (int argc, char** argv)
 	nh->declare_parameter("start_retry_delay", 0);
 	nh->declare_parameter("robile_master_battery_ethercat_number", 0);
 	nh->declare_parameter("device", "");
-
+	nh->declare_parameter("ros_loop_rate", 50.0);
+	nh->declare_parameter("enable_ethercat_recovery", false);
+	nh->declare_parameter("ethercat_thread_priority", 40); /* SCHED_FIFO 1-99, 0: default policy */
 	std::vector<kelo::EtherCATModuleROS*> rosModules;
 
-	// create modules by iterating through struct in config
+	/* create modules by iterating through struct in config */
 	std::string configModulesTag = "modules";
 	std::vector<std::string> moduleList = nh->get_parameter(configModulesTag + ".list").as_string_array();
 	for (unsigned int i = 0; i < moduleList.size(); i++) {
@@ -102,39 +96,31 @@ int main (int argc, char** argv)
 		std::string moduleType = nh->get_parameter(configModulesTag + "." + moduleList[i] + ".type").as_string();
 		std::string configTag = configModulesTag + "." + moduleName + ".";
 		kelo::EtherCATModuleROS* module = createModule(nh, moduleType, moduleName, configTag);
-		
+
 		if (!module)
 			return -1;
-			
+
 		rosModules.push_back(module);
 	}
 
-	// legacy config mode for master battery
-	int robileMasterBatteryEthercatNumber = nh->get_parameter("robile_master_battery_ethercat_number").as_int();
-	if (robileMasterBatteryEthercatNumber > 0) {	
-		kelo::EtherCATModuleROS* module = new kelo::RobileMasterBatteryROS();
-		if (!module || !module->init(nh, ""))
-			return -1;
-			
-		rosModules.push_back(module);		
-	}
-
-	// collect EtherCAT modules
+	/* collect EtherCAT modules */
 	std::vector<kelo::EtherCATModule*> etherCATmodules;
 	for (size_t i = 0; i < rosModules.size(); i++)
 		etherCATmodules.push_back(rosModules[i]->getEtherCATModule());
 
-	// create and configure EtherCAT master
+	/* create and configure EtherCAT master */
 	std::string device = nh->get_parameter("device").as_string();
 	int delayRetry = nh->get_parameter("start_retry_delay").as_int();
+	bool enableEthercatRecovery = nh->get_parameter("enable_ethercat_recovery").as_bool();
 
 	kelo::EtherCATMaster* master = new kelo::EtherCATMaster(device, etherCATmodules);
 	if (!master) {
 		std::cout << "Failed to create EtherCAT master." << std::endl;
-		return -1;		
+		return -1;
 	}
 
-	// initialize EtherCAT
+	/* initialize EtherCAT */
+	master->setThreadPriority(nh->get_parameter("ethercat_thread_priority").as_int());
 	while (!master->initEthercat()) {
 		if (delayRetry == 0) {
 			RCLCPP_ERROR(nh->get_logger(), "Failed to initialize EtherCAT");
@@ -143,25 +129,31 @@ int main (int argc, char** argv)
 		RCLCPP_ERROR(nh->get_logger(), "Failed to initialize EtherCAT, will retry in %d s.", delayRetry);
 		std::this_thread::sleep_for(std::chrono::seconds(delayRetry));
 	}
-	
-	// ROS main loop
-	rclcpp::Rate rate(20.0f); // hz
+
+	/* ROS main loop */
+	double loop_rate = nh->get_parameter("ros_loop_rate").as_double();
+	rclcpp::Rate rate(loop_rate); /* hz */
+	rclcpp::executors::SingleThreadedExecutor executor;
+	executor.add_node(nh);
+
 	while (rclcpp::ok()) {
-		rclcpp::spin_some(nh);		
+		if (master->needsReinit() && enableEthercatRecovery)
+			master->reinitializeEthercat();
+
+		executor.spin_some();
 
 		for (size_t i = 0; i < rosModules.size(); i++)
 			rosModules[i]->step();
-			
+
 		rate.sleep();
 	}
 
-	// delete and close everything
+	/* delete and close everything */
 	for (size_t i = 0; i < rosModules.size(); i++)
 		delete rosModules[i];
 
 	delete master;
-	
+
 	rclcpp::shutdown();
 	return 0;
 }
-
