@@ -722,64 +722,36 @@ void PlatformDriver::setWheelRecoveryEnabled(bool enable) {
 	wheelRecoveryEnabled = enable;
 }
 
-void PlatformDriver::setMaxVelX(double x) {
-	velocityPlatformController.setMaxVelX(x);
+std::vector<float> PlatformDriver::getMaxVel() {
+	return velocityPlatformController.getMaxVel();
 }
 
-void PlatformDriver::setMaxVelY(double x) {
-	velocityPlatformController.setMaxVelY(x);
+std::vector<float> PlatformDriver::getMinVel() {
+	return velocityPlatformController.getMinVel();
 }
 
-void PlatformDriver::setMaxVelA(double x) {
-	velocityPlatformController.setMaxVelA(x);
+std::vector<float> PlatformDriver::getMaxAcc() {
+	return velocityPlatformController.getMaxAcc();
 }
 
-float PlatformDriver::getMaxVelX() {
-	return velocityPlatformController.getMaxVelX();
+std::vector<float> PlatformDriver::getMaxDec() {
+	return velocityPlatformController.getMaxDec();
 }
 
-float PlatformDriver::getMaxVelY() {
-	return velocityPlatformController.getMaxVelY();
+void PlatformDriver::setMaxVel(std::vector<float> vel) {
+	velocityPlatformController.setMaxVel(vel);
 }
 
-float PlatformDriver::getMaxVelA() {
-	return velocityPlatformController.getMaxVelA();
+void PlatformDriver::setMinVel(std::vector<float> vel) {
+	velocityPlatformController.setMinVel(vel);
 }
 
-void PlatformDriver::setMinVelX(double x) {
-	velocityPlatformController.setMinVelX(x);
+void PlatformDriver::setMaxAcc(std::vector<float> acc) {
+	velocityPlatformController.setMaxAcc(acc);
 }
 
-void PlatformDriver::setMinVelY(double x) {
-	velocityPlatformController.setMinVelY(x);
-}
-
-void PlatformDriver::setMinVelA(double x) {
-	velocityPlatformController.setMinVelA(x);
-}
-
-void PlatformDriver::setMaxAccX(double x) {
-	velocityPlatformController.setMaxAccX(x);
-}
-
-void PlatformDriver::setMaxAccY(double x) {
-	velocityPlatformController.setMaxAccY(x);
-}
-
-void PlatformDriver::setMaxAccA(double x) {
-	velocityPlatformController.setMaxAccA(x);
-}
-
-void PlatformDriver::setMaxDecX(double x) {
-	velocityPlatformController.setMaxDecX(x);
-}
-
-void PlatformDriver::setMaxDecY(double x) {
-	velocityPlatformController.setMaxDecY(x);
-}
-
-void PlatformDriver::setMaxDecA(double x) {
-	velocityPlatformController.setMaxDecA(x);
+void PlatformDriver::setMaxDec(std::vector<float> dec) {
+	velocityPlatformController.setMaxDec(dec);
 }
 
 } /* namespace kelo */

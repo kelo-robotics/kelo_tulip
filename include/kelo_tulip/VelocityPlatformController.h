@@ -308,21 +308,15 @@ namespace kelo {
 			 * @brief: Velocity, acceleration and deceleration limits of the
 			 * ramp [m/s, m/s^2, rad/s, rad/s^2].
 			 */
-			void setMaxVelX(float x);
-			void setMaxVelY(float x);
-			void setMaxVelA(float x);
-			void setMinVelX(float x);
-			void setMinVelY(float x);
-			void setMinVelA(float x);
-			void setMaxAccX(float x);
-			void setMaxAccY(float x);
-			void setMaxAccA(float x);
-			void setMaxDecX(float x);
-			void setMaxDecY(float x);
-			void setMaxDecA(float x);
-			float getMaxVelX();
-			float getMaxVelY();
-			float getMaxVelA();
+
+			void setMaxVel(std::vector<float> vel);
+			void setMinVel(std::vector<float> vel);
+			void setMaxAcc(std::vector<float> acc);
+			void setMaxDec(std::vector<float> dec);
+			std::vector<float> getMaxVel();
+			std::vector<float> getMinVel();
+			std::vector<float> getMaxAcc();
+			std::vector<float> getMaxDec();
 
 			friend std::ostream& operator << (std::ostream &out, const VelocityPlatformController& controller);
 

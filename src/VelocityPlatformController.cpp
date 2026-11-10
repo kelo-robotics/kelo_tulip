@@ -115,9 +115,9 @@ namespace kelo {
 		platform_limits_.max_acc_x = 0.5;
 		platform_limits_.max_acc_y = 0.5;
 		platform_limits_.max_acc_a = 0.5;
-		platform_limits_.max_dec_x = -0.5;
-		platform_limits_.max_dec_y = -0.5;
-		platform_limits_.max_dec_a = -0.5;
+		platform_limits_.max_dec_x = 1.0;
+		platform_limits_.max_dec_y = 1.0;
+		platform_limits_.max_dec_a = 1.0;
 
 		first_ramping_call = true;
 		control_method = ControlMethod::PIVOT_STEER;
@@ -189,11 +189,11 @@ namespace kelo {
 		if (platform_ramped_vel_.x >= 0) {
 			platform_ramped_vel_.x = Utils::clip(target.x,
 				platform_ramped_vel_.x + time_delta * platform_limits_.max_acc_x,
-				platform_ramped_vel_.x + time_delta * platform_limits_.max_dec_x
+				platform_ramped_vel_.x - time_delta * platform_limits_.max_dec_x
 			);
 		} else {
 			platform_ramped_vel_.x = Utils::clip(target.x,
-				platform_ramped_vel_.x - time_delta * platform_limits_.max_dec_x,
+				platform_ramped_vel_.x + time_delta * platform_limits_.max_dec_x,
 				platform_ramped_vel_.x - time_delta * platform_limits_.max_acc_x
 			);
 		}
@@ -201,11 +201,11 @@ namespace kelo {
 		if (platform_ramped_vel_.y >= 0) {
 			platform_ramped_vel_.y = Utils::clip(target.y,
 				platform_ramped_vel_.y + time_delta * platform_limits_.max_acc_y,
-				platform_ramped_vel_.y + time_delta * platform_limits_.max_dec_y
+				platform_ramped_vel_.y - time_delta * platform_limits_.max_dec_y
 			);
 		} else {
 			platform_ramped_vel_.y = Utils::clip(target.y,
-				platform_ramped_vel_.y - time_delta * platform_limits_.max_dec_y,
+				platform_ramped_vel_.y + time_delta * platform_limits_.max_dec_y,
 				platform_ramped_vel_.y - time_delta * platform_limits_.max_acc_y
 			);
 		}
@@ -213,11 +213,11 @@ namespace kelo {
 		if (platform_ramped_vel_.a >= 0) {
 			platform_ramped_vel_.a = Utils::clip(target.a,
 				platform_ramped_vel_.a + time_delta * platform_limits_.max_acc_a,
-				platform_ramped_vel_.a + time_delta * platform_limits_.max_dec_a
+				platform_ramped_vel_.a - time_delta * platform_limits_.max_dec_a
 			);
 		} else {
 			platform_ramped_vel_.a = Utils::clip(target.a,
-				platform_ramped_vel_.a - time_delta * platform_limits_.max_dec_a,
+				platform_ramped_vel_.a + time_delta * platform_limits_.max_dec_a,
 				platform_ramped_vel_.a - time_delta * platform_limits_.max_acc_a
 			);
 		}
@@ -643,79 +643,68 @@ namespace kelo {
 		}
 	}
 
-	void VelocityPlatformController::setMaxVelX(float x)
+	void VelocityPlatformController::setMaxVel(std::vector<float> vel)
 	{
-		platform_limits_.max_vel_x = x;
+		platform_limits_.max_vel_x = vel[0];
+		platform_limits_.max_vel_y = vel[1];
+		platform_limits_.max_vel_a = vel[2];
 	}
 
-	void VelocityPlatformController::setMaxVelY(float x)
+	void VelocityPlatformController::setMinVel(std::vector<float> vel)
 	{
-		platform_limits_.max_vel_y = x;
+		platform_limits_.min_vel_x = vel[0];
+		platform_limits_.min_vel_y = vel[1];
+		platform_limits_.min_vel_a = vel[2];
 	}
 
-	void VelocityPlatformController::setMaxVelA(float x)
+	void VelocityPlatformController::setMaxAcc(std::vector<float> acc)
 	{
-		platform_limits_.max_vel_a = x;
+		platform_limits_.max_acc_x = acc[0];
+		platform_limits_.max_acc_y = acc[1];
+		platform_limits_.max_acc_a = acc[2];
 	}
 
-	void VelocityPlatformController::setMinVelX(float x)
+	void VelocityPlatformController::setMaxDec(std::vector<float> dec)
 	{
-		platform_limits_.min_vel_x = x;
+		platform_limits_.max_dec_x = dec[0];
+		platform_limits_.max_dec_y = dec[1];
+		platform_limits_.max_dec_a = dec[2];
 	}
 
-	void VelocityPlatformController::setMinVelY(float x)
+	std::vector<float> VelocityPlatformController::getMaxVel()
 	{
-		platform_limits_.min_vel_y = x;
+		std::vector<float> vel(3);
+		vel[0] = platform_limits_.max_vel_x;
+		vel[1] = platform_limits_.max_vel_y;
+		vel[2] = platform_limits_.max_vel_a;
+		return vel;
 	}
 
-	void VelocityPlatformController::setMinVelA(float x)
+	std::vector<float> VelocityPlatformController::getMinVel()
 	{
-		platform_limits_.min_vel_a = x;
+		std::vector<float> vel(3);
+		vel[0] = platform_limits_.min_vel_x;
+		vel[1] = platform_limits_.min_vel_y;
+		vel[2] = platform_limits_.min_vel_a;
+		return vel;
 	}
 
-	void VelocityPlatformController::setMaxAccX(float x)
+	std::vector<float> VelocityPlatformController::getMaxAcc()
 	{
-		platform_limits_.max_acc_x = x;
+		std::vector<float> acc(3);
+		acc[0] = platform_limits_.max_acc_x;
+		acc[1] = platform_limits_.max_acc_y;
+		acc[2] = platform_limits_.max_acc_a;
+		return acc;
 	}
 
-	void VelocityPlatformController::setMaxAccY(float x)
+	std::vector<float> VelocityPlatformController::getMaxDec()
 	{
-		platform_limits_.max_acc_y = x;
-	}
-
-	void VelocityPlatformController::setMaxAccA(float x)
-	{
-		platform_limits_.max_acc_a = x;
-	}
-
-	void VelocityPlatformController::setMaxDecX(float x)
-	{
-		platform_limits_.max_dec_x = x;
-	}
-
-	void VelocityPlatformController::setMaxDecY(float x)
-	{
-		platform_limits_.max_dec_y = x;
-	}
-
-	void VelocityPlatformController::setMaxDecA(float x)
-	{
-		platform_limits_.max_dec_a = x;
-	}
-
-	float VelocityPlatformController::getMaxVelX()
-	{
-		return platform_limits_.max_vel_x;
-	}
-
-	float VelocityPlatformController::getMaxVelY()
-	{
-		return platform_limits_.max_vel_y;
-	}
-
-	float VelocityPlatformController::getMaxVelA()
-	{
-		return platform_limits_.max_vel_a;
+		std::vector<float> dec(3);
+		dec[0] = platform_limits_.max_dec_x;
+		dec[1] = platform_limits_.max_dec_y;
+		dec[2] = platform_limits_.max_dec_a;
+		return dec;
 	}
 
 } /* namespace kelo */

@@ -132,21 +132,14 @@ public:
 	std::vector<double> getOdometryPose();
 	void setControlMethod(std::string method);
 	void setCanChangeActive();
-	void setMaxVelX(double x);
-	void setMaxVelY(double x);
-	void setMaxVelA(double x);
-	void setMinVelX(double x);
-	void setMinVelY(double x);
-	void setMinVelA(double x);
-	void setMaxAccX(double x);
-	void setMaxAccY(double x);
-	void setMaxAccA(double x);
-	void setMaxDecX(double x);
-	void setMaxDecY(double x);
-	void setMaxDecA(double x);
-	float getMaxVelX();
-	float getMaxVelY();
-	float getMaxVelA();
+	void setMaxVel(std::vector<float> vel);
+	void setMinVel(std::vector<float> vel);
+	void setMaxAcc(std::vector<float> acc);
+	void setMaxDec(std::vector<float> dec);
+	std::vector<float> getMaxVel();
+	std::vector<float> getMinVel();
+	std::vector<float> getMaxAcc();
+	std::vector<float> getMaxDec();
 
 	const WheelData* getWheelData(unsigned int wheel);
 

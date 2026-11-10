@@ -66,14 +66,11 @@ PlatformDriverROS::PlatformDriverROS()
 	, odom_broadcaster(nullptr)
 {
 	nWheels = 0;
-
 	useJoy = false;
 	debugMode = false;
 	activeByJoypad = false;
-
-	joyVxMax = 1.0;
-	joyVyMax = 1.0;
-	joyVaMax = 1.0;
+	joyVelMax.resize(3);
+	joyVelMin.resize(3);
 	joyScale = 1.0;
 	prev_axes.resize(6, 0.0);
 }
@@ -100,22 +97,6 @@ bool PlatformDriverROS::init(rclcpp::Node::SharedPtr nh, std::string /*configPre
 	nh->declare_parameter("control.null_space_gain", 0.3); /* [(m/s) per currentlimit per s], 0: off */
 	nh->declare_parameter("control.standstill_hold_gain", 1.0); /* [1/s] odometry position hold at standstill */
 	nh->declare_parameter("control.pivot_steer_release", 90.0); /* [deg] pivot error releasing no speed any more */
-	nh->declare_parameter("control.limits.vel.max.x", 1.0);
-	nh->declare_parameter("control.limits.vel.max.y", 1.0);
-	nh->declare_parameter("control.limits.vel.max.a", 1.0);
-	nh->declare_parameter("control.limits.vel.min.x", -1.0);
-	nh->declare_parameter("control.limits.vel.min.y", -1.0);
-	nh->declare_parameter("control.limits.vel.min.a", -1.0);
-	nh->declare_parameter("control.limits.acc.max.x", 0.5);
-	nh->declare_parameter("control.limits.acc.max.y", 0.5); 
-	nh->declare_parameter("control.limits.acc.max.a", 0.5); 
-	nh->declare_parameter("control.limits.dec.max.x", -1.0);
-	nh->declare_parameter("control.limits.dec.max.y", -1.0); 
-	nh->declare_parameter("control.limits.dec.max.a", -1.0); 
-	nh->declare_parameter("control.limits.joy.max_vel.x", 1.0);
-	nh->declare_parameter("control.limits.joy.max_vel.y", 1.0);
-	nh->declare_parameter("control.limits.joy.max_vel.a", 1.0);
-	nh->declare_parameter("control.limits.joy.scale", 1.0);
 
 	rclcpp::Parameter num_wheels;
 	if (!nh->get_parameter("num_wheels", num_wheels)) {
@@ -143,78 +124,37 @@ bool PlatformDriverROS::init(rclcpp::Node::SharedPtr nh, std::string /*configPre
 
 	driver = createDriver();
 
-	/* set odometry calculation methods: */
-	rclcpp::Parameter method;
-	if (nh->get_parameter("odometry.velocity_calculation_method", method))
-		driver->setOdometryVelocityCalculationMethod(method.as_string());
-	if (nh->get_parameter("odometry.pose_integration_method", method))
-		driver->setOdometryPoseIntegrationMethod(method.as_string());
+	/* set driver control parameters */
+	driver->setControlMethod(nh->get_parameter("control.method").as_string());
+	driver->setCommandTimeout(nh->get_parameter("control.cmd_vel_timeout").as_double());
+	driver->setNullSpaceGain(nh->get_parameter("control.null_space_gain").as_double());
+	driver->setStandstillHoldGain(nh->get_parameter("control.standstill_hold_gain").as_double());
+	driver->setAlignmentRelease(nh->get_parameter("control.pivot_steer_release").as_double() * M_PI / 180.0);
 
+	/* set odometry calculation parameters */
+	driver->setOdometryVelocityCalculationMethod(nh->get_parameter("odometry.velocity_calculation_method").as_string());
+	driver->setOdometryPoseIntegrationMethod(nh->get_parameter("odometry.pose_integration_method").as_string());
+	
 	/* odometry runs every EtherCAT cycle; the published velocity is averaged
 	 * over one publish period (the ROS loop), against noise and aliasing */
 	rclcpp::Parameter loopRate;
 	if (nh->get_parameter("ros_loop_rate", loopRate) && loopRate.as_double() > 0.0)
 		driver->setOdometryVelocityFilterTime(1.0 / loopRate.as_double());
 
-	/* set driver control parameters */
-	rclcpp::Parameter x;
-	if (nh->get_parameter("control.method", method))
-		driver->setControlMethod(method.as_string());
+	/* set platform velocity and acceleration limits */
+	readControlLimits();
+	readLegacyControlLimits();
 
-	driver->setCommandTimeout(nh->get_parameter("control.cmd_vel_timeout").as_double());
-	driver->setNullSpaceGain(nh->get_parameter("control.null_space_gain").as_double());
-	driver->setStandstillHoldGain(nh->get_parameter("control.standstill_hold_gain").as_double());
-	driver->setAlignmentRelease(nh->get_parameter("control.pivot_steer_release").as_double() * M_PI / 180.0);
-	if (nh->get_parameter("control.limits.vel.max.x", x))
-		driver->setMaxVelX(fabs(x.as_double()));
-	if (nh->get_parameter("control.limits.vel.max.y", x))
-		driver->setMaxVelY(fabs(x.as_double()));
-	if (nh->get_parameter("control.limits.vel.max.a", x))
-		driver->setMaxVelA(fabs(x.as_double()));
-	if (nh->get_parameter("control.limits.vel.min.x", x))
-		driver->setMinVelX(-fabs(x.as_double()));
-	if (nh->get_parameter("control.limits.vel.min.y", x))
-		driver->setMinVelY(-fabs(x.as_double()));
-	if (nh->get_parameter("control.limits.vel.min.a", x))
-		driver->setMinVelA(-fabs(x.as_double()));
-	if (nh->get_parameter("control.limits.acc.max.x", x))
-		driver->setMaxAccX(fabs(x.as_double()));
-	if (nh->get_parameter("control.limits.acc.max.y", x))
-		driver->setMaxAccY(fabs(x.as_double()));
-	if (nh->get_parameter("control.limits.acc.max.a", x))
-		driver->setMaxAccA(fabs(x.as_double()));
-	if (nh->get_parameter("control.limits.dec.max.x", x))
-		driver->setMaxDecX(-fabs(x.as_double()));
-	if (nh->get_parameter("control.limits.dec.max.y", x))
-		driver->setMaxDecY(-fabs(x.as_double()));
-	if (nh->get_parameter("control.limits.dec.max.a", x))
-		driver->setMaxDecA(-fabs(x.as_double()));
-
-	joyVxMax = driver->getMaxVelX();
-	joyVyMax = driver->getMaxVelY();
-	joyVaMax = driver->getMaxVelA();
-
-	if (nh->get_parameter("control.limits.joy.max_vel.x", x))
-		joyVxMax = x.as_double();
-	if (nh->get_parameter("control.limits.joy.max_vel.y", x))
-		joyVyMax = x.as_double();
-	if (nh->get_parameter("control.limits.joy.max_vel.a", x))
-		joyVaMax = x.as_double();
-	if (nh->get_parameter("control.limits.joy.scale", x))
-		if (x.as_double() > 0 && x.as_double() <= 1.0)
-			joyScale = x.as_double();
-
-	if (nh->get_parameter("active_by_joypad", x))
-		activeByJoypad = x.as_bool();
+	activeByJoypad = nh->get_parameter("active_by_joypad").as_bool();
 	if (!activeByJoypad)
 		driver->setCanChangeActive();
 
-	if (nh->get_parameter("enable_wheel_recovery", x))
-		driver->setWheelRecoveryEnabled(x.as_bool());
+	/* set wheel recovery flag */
+	driver->setWheelRecoveryEnabled(nh->get_parameter("enable_wheel_recovery").as_bool());
 
+	/* publishers and subscribers */
 	odomPublisher = nh->create_publisher<nav_msgs::msg::Odometry>("/odom", 10);
 	odomInitializedPublisher = nh->create_publisher<std_msgs::msg::Empty>("/odom_initialized", 10);
-
 	/* timestampPublisher = nh->create_publisher<std_msgs::msg::UInt64MultiArray>("timestamp", 10); */
 	imuPublisher = nh->create_publisher<sensor_msgs::msg::Imu>("~/imu", 10);
 	processDataInputPublisher = nh->create_publisher<kelo_tulip::msg::KeloDrivesInput>("~/wheels_input", 10);
@@ -242,17 +182,6 @@ bool PlatformDriverROS::step() {
 	createOdomToBaseLinkTransform(odom_trans);
 	odom_broadcaster->sendTransform(odom_trans);
 
-/*
-		publish smartwheel values
-		std_msgs::msg::float64_multi_array processDataValues;
-		for (unsigned int i = 0; i < wheelConfigs.size(); i++) {
-			addToWheelDataMsg(processDataValues, driver->getWheelData(i));
-			addToProcessDataMsg(processDataValues, driver->getProcessData(wheelConfigs[i].ethercatNumber));
-			processDataValues.data.push_back(driver->getCurrentDrive());
-			processDataValues.data.push_back(driver->getThreadPhase());
-		}
-		valuesPublisher->publish(processDataValues);
-*/
 	publishProcessDataInput();
 	publishBattery();
 
@@ -360,6 +289,122 @@ void PlatformDriverROS::readWheelConfig() {
 		}
 		wheelConfigs[i] = config;
 	}
+}
+
+void PlatformDriverROS::readControlLimits() {
+	nh->declare_parameter<std::vector<double>>("control.limits.vel_max", {1.0, 1.0, 1.0});
+	nh->declare_parameter<std::vector<double>>("control.limits.vel_min", {-1.0, -1.0, -1.0});
+	nh->declare_parameter<std::vector<double>>("control.limits.acc_max", {0.5, 0.5, 0.5});
+	nh->declare_parameter<std::vector<double>>("control.limits.dec_max", {1.0, 1.0, 1.0});
+	nh->declare_parameter<std::vector<double>>("control.limits.joy_vel_max", {1.0, 1.0, 1.0});
+	nh->declare_parameter("control.limits.joy_scale", 1.0);
+
+	std::vector<float> limits;
+	if (getLimits("control.limits.vel_max", limits, LimitSign::Positive)) {
+		driver->setMaxVel(limits);
+		joyVelMax = limits;
+	} 
+	if (getLimits("control.limits.vel_min", limits, LimitSign::Negative)) {
+		driver->setMinVel(limits);
+		joyVelMin = limits;
+	}
+	if (getLimits("control.limits.acc_max", limits, LimitSign::Positive))
+		driver->setMaxAcc(limits);
+	if (getLimits("control.limits.dec_max", limits, LimitSign::Positive))
+		driver->setMaxDec(limits);
+}
+
+bool PlatformDriverROS::getLimits(std::string name, std::vector<float> &limits, LimitSign sign) {
+	std::vector<double> values;
+	if (!nh->get_parameter(name, values))
+		return false;
+
+	if (values.size() != 3) {
+		RCLCPP_ERROR(nh->get_logger(), "Parameter '%s' must contain exactly 3 elements.", name.c_str());
+		return false;
+	}
+
+	if (!limits.empty())
+		limits.clear();
+
+	for (double value : values) {
+		limits.push_back(sign == LimitSign::Positive ? std::fabs(value) : -std::fabs(value));
+	}
+	return true;
+}
+
+void PlatformDriverROS::readLegacyControlLimits() {
+	nh->declare_parameter<float>("vlin_max", 1.0);
+	nh->declare_parameter<float>("va_max", 1.0);
+	nh->declare_parameter<float>("vlin_acc_max", 0.5);
+	nh->declare_parameter<float>("va_acc_max", 0.5);
+	nh->declare_parameter<float>("vlin_dec_max", 1.0);
+	nh->declare_parameter<float>("va_dec_max", 1.0);
+
+	float vlin, va, vlin_acc, vlin_dec, va_acc, va_dec;
+	bool has_vlin = getLegacyOverride("vlin_max", vlin);
+	bool has_va = getLegacyOverride("va_max", va);
+	bool has_vlin_acc = getLegacyOverride("vlin_acc_max", vlin_acc);
+	bool has_va_acc = getLegacyOverride("va_acc_max", va_acc);
+	bool has_vlin_dec = getLegacyOverride("vlin_dec_max", vlin_dec);
+	bool has_va_dec = getLegacyOverride("va_dec_max", va_dec);
+
+	if (has_vlin || has_va) {
+		std::vector<float> max_vel = driver->getMaxVel();
+		std::vector<float> min_vel = driver->getMinVel();
+		if (has_vlin) {
+			max_vel[0] = vlin;
+			max_vel[1] = vlin;
+			min_vel[0] = -vlin;
+			min_vel[1] = -vlin;
+		}
+		if (has_va) {
+			max_vel[2] = va;
+			min_vel[2] = -va;
+		}
+		driver->setMaxVel(max_vel);
+		driver->setMinVel(min_vel);
+		joyVelMax = max_vel;
+		joyVelMin = min_vel;
+	}
+	if (has_vlin_acc || has_va_acc) {
+		std::vector<float> max_acc = driver->getMaxAcc();
+		if (has_vlin_acc) {
+			max_acc[0] = vlin_acc;
+			max_acc[1] = vlin_acc;
+		}
+		if (has_va_acc) {
+			max_acc[2] = va_acc;
+		}
+		driver->setMaxAcc(max_acc);
+	}
+	if (has_vlin_dec || has_va_dec) {
+		std::vector<float> max_dec = driver->getMaxDec();
+		if (has_vlin_dec) {
+			max_dec[0] = vlin_dec;
+			max_dec[1] = vlin_dec;
+		}
+		if (has_va_dec) {
+			max_dec[2] = va_dec;
+		}
+		driver->setMaxDec(max_dec);
+	}
+}
+
+bool PlatformDriverROS::getLegacyOverride(const std::string name, float& value) {
+	const std::map<std::string, rclcpp::ParameterValue>& overrides =
+		nh->get_node_parameters_interface()->get_parameter_overrides();
+
+	std::map<std::string, rclcpp::ParameterValue>::const_iterator it = overrides.find(name);
+	if (it != overrides.end() && it->second.get_type() == rclcpp::ParameterType::PARAMETER_DOUBLE) {
+		RCLCPP_WARN(
+			nh->get_logger(),
+			"Parameter '%s' is a legacy parameter and has been superseded by 'control.limits.*'.",
+			name.c_str());
+		value = fabs(it->second.get<float>());
+		return true;
+	}
+	return false;
 }
 
 void PlatformDriverROS::checkAndPublishSmartWheelStatus() {
@@ -530,10 +575,10 @@ void PlatformDriverROS::joyCallbackImpl(const sensor_msgs::msg::Joy::SharedPtr j
 			joyScale = joyScale * 2.0;
 			if (joyScale > 1.0)
 				joyScale = 1.0;
-			std::cout << "New joypad maxvel = " << joyScale * joyVxMax << " m/s" << std::endl;
+			std::cout << "New joypad maxvel = " << joyScale * joyVelMax[0] << " " << joyScale * joyVelMax[1] << " " << joyScale * joyVelMax[2] << std::endl;
 		} else if (prev_axes[5] >= 0 && joy->axes[5] < -0.5 && joyScale > 0.001) {
 			joyScale = joyScale / 2.0;
-			std::cout << "New joypad maxvel = " << joyScale * joyVxMax << " m/s" << std::endl;
+			std::cout << "New joypad maxvel = " << joyScale * joyVelMax[0] << " " << joyScale * joyVelMax[1] << " " << joyScale * joyVelMax[2] << std::endl;
 		}
 
 	} else {
@@ -544,7 +589,11 @@ void PlatformDriverROS::joyCallbackImpl(const sensor_msgs::msg::Joy::SharedPtr j
 	}
 
 	if (useJoy) {
-		driver->setTargetVelocity(joy->axes[1] * joyVxMax * joyScale, joy->axes[0] * joyVyMax * joyScale, joy->axes[2] * joyVaMax * joyScale);
+		float vx = joy->axes[1] * (joy->axes[1] >= 0.0f ? joyVelMax[0] : fabs(joyVelMin[0])) * joyScale;
+		float vy = joy->axes[0] * (joy->axes[0] >= 0.0f ? joyVelMax[1] : fabs(joyVelMin[1])) * joyScale;
+		float va = joy->axes[2] * (joy->axes[2] >= 0.0f ? joyVelMax[2] : fabs(joyVelMin[2])) * joyScale;
+		driver->setTargetVelocity(vx, vy, va);
+
 		if (activeByJoypad)
 			driver->setCanChangeActive();
 	}

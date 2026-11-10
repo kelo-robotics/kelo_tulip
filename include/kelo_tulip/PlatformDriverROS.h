@@ -110,8 +110,17 @@ public:
 	virtual EtherCATModule* getEtherCATModule();
 
 protected:
+	enum class LimitSign {
+		Positive,
+		Negative
+	};
+
 	virtual kelo::PlatformDriver* createDriver();
 
+	void readControlLimits() ;
+	bool getLimits(std::string name, std::vector<float> &limits, LimitSign sign);
+	void readLegacyControlLimits();
+	bool getLegacyOverride(std::string name, float& value);
 	void readWheelModels();
 	void readWheelConfig();
 	void checkAndPublishSmartWheelStatus();
@@ -163,9 +172,8 @@ protected:
 	bool debugMode;
 	bool activeByJoypad;
 
-	float joyVxMax;
-	float joyVyMax;
-	float joyVaMax;
+	std::vector <float> joyVelMax;
+	std::vector <float> joyVelMin;
 	float joyScale;
 	std::vector<float> prev_axes;
 
