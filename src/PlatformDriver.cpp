@@ -564,7 +564,9 @@ void PlatformDriver::doWheelCheckAndRecovery(unsigned int wheel) {
 
 	switch (wheelState[wheel]) {
 		case WHEEL_NORMAL_OPERATION:
-			if ((processData[wheel].Status1 == 60 && processData[wheel].Status2 == 2051) && wheelEnabled[wheel]) {
+			if ((processData[wheel].Status1 != 63 || processData[wheel].Status2 != 2051) &&
+				!((processData[wheel].Status1 & (1 << 10)) && !(processData[wheel].Status1 & (1 << 2))) && wheelEnabled[wheel]) {
+
 				if (tErrorDetectionMs > tLatchErrorStatus) {
 					recoveryAttempt[wheel]++;
 					if(recoveryAttempt[wheel] <= maxRecoveryAttempts) {
