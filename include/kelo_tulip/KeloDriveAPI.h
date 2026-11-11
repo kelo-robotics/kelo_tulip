@@ -82,8 +82,8 @@
 #define STAT2_INT_SENSOR_ERR      0x0800  /* Internal sensor readings initialised properly (1 = OK) */
 #define STAT2_DRIVE2_ERR          0x1000  /* Power stage error of motor 2 */
 #define STAT2_DRIVE1_ERR          0x2000  /* Power stage error of motor 1 */
-#define STAT2_OSSD2_ERR           0x4000  /* OSSD signal 2 interrupted or absent (STO) */
-#define STAT2_OSSD1_ERR           0x8000  /* OSSD signal 1 interrupted or absent (STO) */
+#define STAT2_OSSD1_ERR           0x4000  /* OSSD signal 1 interrupted or absent (STO) */
+#define STAT2_OSSD2_ERR           0x8000  /* OSSD signal 2 interrupted or absent (STO) */
 
 typedef struct PACKED{
   uint16_t      Ddata;                    /* Reserved – diagnostic data for internal use */
@@ -148,14 +148,6 @@ typedef struct PACKED{
    Upper limit 2    = Most positive current (amp) allowed for motor 2
    Lower limit 2    = Most negative current (amp) allowed for motor 2
 
- Mode TORQUE_LIMITED
-   Setpoint 1       = Current in Amp for motor 1
-   Setpoint 2       = Current in Amp for motor 2
-   Upper limit 1    = Most positive velocity (rad/s) allowed for motor 1
-   Lower limit 1    = Most negative velocity (rad/s) allowed for motor 1
-   Upper limit 2    = Most positive velocity (rad/s) allowed for motor 2
-   Lower limit 2    = Most negative velocity (rad/s) allowed for motor 2
-
 */
 
 #define COM1_ENABLE1               0x0001
@@ -163,7 +155,6 @@ typedef struct PACKED{
 
 #define COM2_MODE_VELOCITY         0x0000
 #define COM2_MODE_TORQUE           0x0001
-#define COM2_MODE_TORQUE_LIMITED   0x0002
 
 typedef struct PACKED{
   uint16_t      dcmd;              /* Must be set to 0 */ 
