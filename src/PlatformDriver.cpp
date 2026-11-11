@@ -287,7 +287,7 @@ const WheelData* PlatformDriver::getWheelData(unsigned int wheel) {
 
 bool PlatformDriver::hasWheelStatusEnabled(unsigned int wheel) {
 	int status1 = processData[wheel].Status1;
-	return (status1 & STAT1_ENABLED1) > 0 && (status1 & STAT1_ENABLED2) > 0;
+	return (status1 & STAT1_MOTOR_STATE_B0) > 0 && (status1 & STAT1_MOTOR_STATE_B1) > 0;
 }
 
 bool PlatformDriver::hasWheelStatusError(unsigned int wheel) {
@@ -448,9 +448,9 @@ void PlatformDriver::doStop() {
 
 	for (int i = 0; i < nWheels; i++) {
 		if (wheelEnabled[i] && initCounter > initTolerance)
-			rxdata.command1 = COM1_ENABLE1 | COM1_ENABLE2 | COM1_MODE_VELOCITY;
+			rxdata.command1 = COM1_ENABLE1 | COM1_ENABLE2;
 		else {
-			rxdata.command1 = COM1_MODE_VELOCITY;
+			rxdata.command1 = 0;
 			initCounter++;
 			resetErrorFlags();
 		}
@@ -510,9 +510,9 @@ void PlatformDriver::doControl() {
 			doWheelCheckAndRecovery(i);
 
 		if (wheelEnabled[i])
-			rxdata.command1 = COM1_ENABLE1 | COM1_ENABLE2 | COM1_MODE_VELOCITY;
+			rxdata.command1 = COM1_ENABLE1 | COM1_ENABLE2;
 		else
-			rxdata.command1 = COM1_MODE_VELOCITY;
+			rxdata.command1 = 0;
 
 		rxdata.command2 = COM2_MODE_VELOCITY;
 
@@ -565,7 +565,7 @@ void PlatformDriver::doWheelCheckAndRecovery(unsigned int wheel) {
 	switch (wheelState[wheel]) {
 		case WHEEL_NORMAL_OPERATION:
 			if ((processData[wheel].Status1 != 63 || processData[wheel].Status2 != 2051) &&
-				!((processData[wheel].Status1 & (1 << 10)) && !(processData[wheel].Status1 & (1 << 2))) && wheelEnabled[wheel]) {
+				!((processData[wheel].Status1 & STAT1_EXT_DISABLE_ERR) && !(processData[wheel].Status1 & STAT1_OSSD_OK)) && wheelEnabled[wheel]) {
 
 				if (tErrorDetectionMs > tLatchErrorStatus) {
 					recoveryAttempt[wheel]++;
