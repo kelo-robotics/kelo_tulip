@@ -246,7 +246,6 @@ void PlatformDriverROS::readWheelConfig() {
 		nh->declare_parameter(groupName + ".x", 0.0);
 		nh->declare_parameter(groupName + ".y", 0.0);
 		nh->declare_parameter(groupName + ".a", 0.0);
-		nh->declare_parameter(groupName + ".model", "KD100");
 
 		/* accepts true/false and the older 1/0 notation */
 		rcl_interfaces::msg::ParameterDescriptor reverseDescriptor;
