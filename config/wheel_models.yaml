@@ -1,7 +1,7 @@
 platform_driver:
   ros__parameters:
     wheel_models:
-      list: ["KD105", "KD108", "KD165"]
+      list: ["KD105", "KD100a", "KD165a"]
       KD105:
         diameter: 0.105
         width: 0.04
@@ -11,7 +11,7 @@ platform_driver:
         currentlimit: 20.0
         standbycurrent: 1.0
         canPivot: true
-      KD108:
+      KD100a:
         diameter: 0.107
         width: 0.04
         casteroffset: 0.01
@@ -20,7 +20,7 @@ platform_driver:
         currentlimit: 1.0
         standbycurrent: 0.1
         canPivot: true
-      KD165:
+      KD165a:
         diameter: 0.165
         width: 0.058
         casteroffset: 0.015
