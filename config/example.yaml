@@ -38,28 +38,28 @@ platform_driver:
         dec_max: [1.0, 1.0, 1.0]
 
     wheel0:
-      model: KD108
+      model: KD100a
       ethercat_number: 3
       x: 0.233
       y: 0.1165
       a: 1.57
 
     wheel1:
-      model: KD108
+      model: KD100a
       ethercat_number: 5
       x: -0.233
       y: 0.1165
       a: 1.57
 
     wheel2:
-      model: KD108
+      model: KD100a
       ethercat_number: 7
       x: -0.233
       y: -0.1165
       a: 1.57
 
     wheel3:
-      model: KD108
+      model: KD100a
       ethercat_number: 9
       x: 0.233
       y: -0.1165
